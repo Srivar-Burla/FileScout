@@ -1,6 +1,6 @@
 #!/bin/bash
 # ---------------------------------------------------------------
-#  Treeline - one-time setup for macOS
+#  File Scout - one-time setup for macOS
 #  Builds File Scout.app and filescout-bench in this folder from the Swift sources,
 #  using Apple's own Swift compiler (Xcode Command Line Tools). Nothing else is
 #  downloaded or installed.
@@ -14,17 +14,17 @@ pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
 
 echo
-echo "=== Treeline setup ==="
+echo "=== File Scout setup ==="
 echo
 
 if ! xcrun --find swiftc >/dev/null 2>&1; then
-  echo "Apple's Command Line Tools are needed to build Treeline (a one-time, free install from Apple)."
+  echo "Apple's Command Line Tools are needed to build File Scout (a one-time, free install from Apple)."
   [ -n "$FILESCOUT_UNATTENDED" ] || xcode-select --install 2>/dev/null
   fail "Finish the Command Line Tools install in the window that opened, then run this setup again."
 fi
 xcrun swiftc --version 2>&1 | head -1
 
-osascript -e 'tell application "Treeline" to quit' >/dev/null 2>&1
+osascript -e 'tell application "File Scout" to quit' >/dev/null 2>&1
 pkill -x FileScout >/dev/null 2>&1
 
 ARCH="$(uname -m)"
@@ -78,8 +78,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Treeline</string>
-  <key>CFBundleDisplayName</key><string>Treeline</string>
+  <key>CFBundleName</key><string>File Scout</string>
+  <key>CFBundleDisplayName</key><string>File Scout</string>
   <key>CFBundleIdentifier</key><string>local.linework.filescout</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -88,11 +88,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSDesktopFolderUsageDescription</key><string>Treeline shows the files in your Desktop folder.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>Treeline shows the files in your Documents folder.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>Treeline shows the files in your Downloads folder.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>Treeline shows the files on your drives.</string>
-  <key>NSNetworkVolumesUsageDescription</key><string>Treeline shows the files on network drives.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>File Scout shows the files in your Desktop folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>File Scout shows the files in your Documents folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>File Scout shows the files in your Downloads folder.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>File Scout shows the files on your drives.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>File Scout shows the files on network drives.</string>
 </dict>
 </plist>
 PLIST
