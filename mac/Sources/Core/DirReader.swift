@@ -80,10 +80,10 @@ public enum DirReader {
                 if err != 0 { continue }
                 let nameRef = q
                 let nameOff = Int(q.loadUnaligned(as: Int32.self))
-                let nameLen = Int(q.loadUnaligned(as: UInt32.self, fromByteOffset: 4)); q += 8
+                let nameLen = Int(q.loadUnaligned(fromByteOffset: 4, as: UInt32.self)); q += 8
                 let objType = q.loadUnaligned(as: UInt32.self); q += 4
                 let sec = q.loadUnaligned(as: Int.self)
-                let nsec = q.loadUnaligned(as: Int.self, fromByteOffset: 8); q += 16
+                let nsec = q.loadUnaligned(fromByteOffset: 8, as: Int.self); q += 16
                 let flags = q.loadUnaligned(as: UInt32.self); q += 4
                 let dataLen = q.loadUnaligned(as: Int64.self)
 
