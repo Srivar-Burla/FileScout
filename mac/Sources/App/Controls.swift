@@ -4,7 +4,7 @@ import AppKit
 // the input, table rows and headers, focus rings and empty states.
 
 enum LineIcon: String {
-    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders
+    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders, newFolder
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -33,6 +33,8 @@ enum LineIcon: String {
             case .chevronUp: m(5, 9.5); l(8, 6.5); l(11, 9.5)
             case .copy: p.appendRect(NSRect(x: 5.5, y: 5.5, width: 7, height: 7)); m(3.5, 10.5); l(3.5, 3.5); l(10.5, 3.5)
             case .check: m(3.5, 8.5); l(6.5, 11.5); l(12.5, 4.5)
+            case .newFolder: m(2.5, 4.5); l(6.5, 4.5); l(8, 6); l(13.5, 6); l(13.5, 12.5); l(2.5, 12.5); p.close()
+                m(8, 7.8); l(8, 10.8); m(6.5, 9.3); l(9.5, 9.3)
             case .sliders:   // two sliders: a line with a ring on each
                 m(2.5, 5); l(7, 5); m(11, 5); l(13.5, 5)
                 m(2.5, 11); l(4, 11); m(8, 11); l(13.5, 11)
@@ -553,6 +555,8 @@ final class EmptyStateView: NSView {
     private let body = NSTextField(wrappingLabelWithString: "")
     /// The figure's read-out, in the corner, as the pointer moves it.
     private let corner = NSTextField(labelWithString: "rest")
+    private let actionButton = NSButton(title: "", target: nil, action: nil)
+    private var actionHandler: (() -> Void)?
     override init(frame: NSRect) {
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
@@ -565,7 +569,10 @@ final class EmptyStateView: NSView {
         figure.widthAnchor.constraint(equalToConstant: 220).isActive = true
         figure.heightAnchor.constraint(equalToConstant: 176).isActive = true
         figure.onCaption = { [weak self] c in self?.corner.stringValue = c }
-        let stack = NSStackView(views: [figure, title, body])
+        actionButton.bezelStyle = .rounded
+        actionButton.target = self; actionButton.action = #selector(runAction)
+        actionButton.isHidden = true
+        let stack = NSStackView(views: [figure, title, body, actionButton])
         stack.orientation = .vertical
         stack.spacing = Theme.Space.s2
         stack.setCustomSpacing(Theme.Space.s3, after: figure)
@@ -582,11 +589,20 @@ final class EmptyStateView: NSView {
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ t: String, _ b: String, figure k: EmptyKind) {
+    func show(_ t: String, _ b: String, figure k: EmptyKind, action: (String, () -> Void)? = nil) {
         if kind != k || figure.sketch == nil { kind = k; figure.sketch = k.make() }
         title.stringValue = t; body.stringValue = b; isHidden = false
+        actionButton.title = action?.0 ?? ""
+        actionHandler = action?.1
+        actionButton.isHidden = action == nil
     }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }   // clicks go to the list
+    @objc private func runAction() { actionHandler?() }
+    // Clicks go to the list underneath, except on the action button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !actionButton.isHidden, let sv = superview else { return nil }
+        let p = actionButton.convert(point, from: sv)
+        return actionButton.bounds.contains(p) ? actionButton : nil
+    }
 }
 
 /// The last five folder opens as tiny bars, newest in blue: speed you can see.

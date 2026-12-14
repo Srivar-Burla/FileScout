@@ -99,6 +99,9 @@ final class HelpWindow: NSWindowController {
         heading("Files")
         line("Copy, cut and paste", "work like Finder and Windows: ⌘C and ⌘V copy, ⌘X then ⌘V moves. Cut files stay dashed until they are pasted. ⌥⌘C copies just the path.")
         line("Drag onto folders.", "Drag files onto a folder in the list, the tree or a Home tile. Resting on a folder springs it open after a moment (a small ring fills), so you can go deeper before letting go. Hold ⌥ to copy instead of move. Across drives, files are copied.")
+        line("New Folder", "is ⇧⌘N, the folder-plus button in the top bar, or right-click on empty space. Type its name and press Return.")
+        line("Rename", "with F2 or right-click › Rename; Duplicate is ⇧⌘D; Show in Finder is ⌥⌘R. Right-click any file for the full list.")
+        line("Move to Trash", "is ⌘⌫, and ⌘Z puts it back. The Trash is in the tree under Places: Put Back works for anything File Scout moved there, and Empty Trash asks before erasing anything. Seeing inside the Trash needs Full Disk Access (Help › Open Full Disk Access Settings).")
         line("Favorites:", "select files or folders and press ⌘D to star them for Home. ⌘D again unstars them.")
         line("Search", "starts as you type in the search box (⌘F) and covers this folder and everything inside it. On Home it covers your whole home folder.")
 
@@ -121,6 +124,8 @@ final class HelpWindow: NSWindowController {
             ("⌘↓  Return", "Open"), ("⌘L  ⇧⌘G", "Type or paste a path"), ("⌘F", "Search"),
             ("⌘C  ⌘X  ⌘V", "Copy, cut, paste files"), ("⌥⌘C", "Copy path"), ("⌥⌘V", "Move the copied files here"),
             ("⌘D", "Add to (or remove from) Favorites"), ("⌘A", "Select all"),
+            ("⇧⌘N", "New folder"), ("F2", "Rename"), ("⇧⌘D", "Duplicate"), ("⌥⌘R", "Show in Finder"),
+            ("⌘⌫", "Move to Trash"), ("⌘Z", "Put back what was just trashed"), ("⇧⌘⌫", "Empty Trash"),
             ("⇧⌘.", "Show hidden files (Shift, Command, full stop)"), ("⌘R", "Reload"), ("⌘/", "This guide, at Shortcuts"),
             ("⌥ while dragging", "Copy instead of move"),
         ])

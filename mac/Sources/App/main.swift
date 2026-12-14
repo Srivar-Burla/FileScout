@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.4.7"
+let appVersion = "0.5"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -87,11 +87,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         menu("File", [
             item("Open", #selector(MainWindowController.openSelection), down),
+            item("New Folder", #selector(MainWindowController.newFolder(_:)), "n", [.command, .shift]),
             item("Find", #selector(MainWindowController.focusSearch), "f"),
+            .separator(),
+            item("Rename", #selector(MainWindowController.renameSelection(_:)), String(Character(UnicodeScalar(NSF2FunctionKey)!)), []),
+            item("Duplicate", #selector(MainWindowController.duplicateSelection(_:)), "d", [.command, .shift]),
+            item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .option]),
+            .separator(),
+            item("Move to Trash", #selector(MainWindowController.moveToTrash(_:)), String(Character(UnicodeScalar(NSBackspaceCharacter)!)), [.command]),
+            item("Put Back", #selector(MainWindowController.putBackSelection(_:)), ""),
+            item("Empty Trash…", #selector(MainWindowController.emptyTrash(_:)), String(Character(UnicodeScalar(NSBackspaceCharacter)!)), [.command, .shift]),
             .separator(),
             item("Close window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
+            item("Undo Move to Trash", #selector(MainWindowController.undoTrash(_:)), "z"),
+            .separator(),
             item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Copy path", #selector(MainWindowController.copyPath(_:)), "c", [.command, .option]),
@@ -122,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("Help", [
             item("File Scout Help", #selector(showHelp), "?"),
             item("Keyboard Shortcuts", #selector(showShortcuts), "/"),
+            .separator(),
+            item("Open Full Disk Access Settings", #selector(MainWindowController.openPrivacySettings(_:)), ""),
         ])
         NSApp.mainMenu = bar
     }

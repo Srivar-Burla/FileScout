@@ -81,6 +81,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
             if FileManager.default.fileExists(atPath: p) { places.append(Node(path: p, name: sub)) }
         }
         places.append(Node(path: "/Applications", name: "Applications"))
+        places.append(Node(path: MainWindowController.trashPath, name: "Trash", children: []))
         var drives: [Node] = [Node(path: "/", name: FileManager.default.displayName(atPath: "/"))]
         let vols = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
         for v in vols where v.path.hasPrefix("/Volumes/") {

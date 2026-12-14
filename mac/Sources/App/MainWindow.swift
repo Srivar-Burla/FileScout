@@ -39,7 +39,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         return p
     }()
     private var flashTimer: Timer?
-    private var selectAfterChange: Set<String> = []
+    var selectAfterChange: Set<String> = []
+    var renameAfterChange: String?
+    var renaming: String?
+    var lastTrashed: [String: String] = [:]
+    let newFolderButton = GhostButton(.newFolder, "New folder (⇧⌘N)")
     let statusLeft = NSTextField(labelWithString: "")
     let statusRight = NSTextField(labelWithString: "")
     /// The read-out: what just happened or what the pointer is on, in a few mono
@@ -142,7 +146,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
-        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, copyPathButton, settingsButton, searchField])
+        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, newFolderButton, copyPathButton, settingsButton, searchField])
         bar.orientation = .horizontal
         bar.spacing = 0
         bar.setCustomSpacing(Theme.Space.s2, after: name)
@@ -150,6 +154,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         bar.setCustomSpacing(Theme.Space.s2, after: upButton)
         bar.setCustomSpacing(Theme.Space.s2, after: settingsButton)
         settingsButton.target = self; settingsButton.action = #selector(showSettings(_:))
+        newFolderButton.target = self; newFolderButton.action = #selector(newFolder(_:))
+        let contextMenu = NSMenu()
+        contextMenu.delegate = self
+        table.menu = contextMenu
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
         mark.track(name)
@@ -465,7 +473,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     private var selectWhenLoaded: String?
 
-    private func path(ofRow row: Int) -> (String, Entry)? {
+    func path(ofRow row: Int) -> (String, Entry)? {
         if searching {
             guard row >= 0 && row < hits.count else { return nil }
             return (hits[row].path, hits[row].entry)
@@ -522,12 +530,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         window?.makeFirstResponder(table)
     }
 
-    private func selectedPaths() -> [String] {
+    func selectedPaths() -> [String] {
         table.selectedRowIndexes.compactMap { path(ofRow: $0)?.0 }
     }
 
     /// A few words in the caption, which clear after a moment.
-    private func flash(_ text: String) {
+    func flash(_ text: String) {
         caption.stringValue = text
         flashTimer?.invalidate()
         flashTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
@@ -576,7 +584,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     /// The rows whose names are given glow and fade, 50 ms apart, a frame after
     /// they are drawn. Nothing moves; only their background changes.
-    private func glow(_ names: Set<String>) {
+    func glow(_ names: Set<String>) {
         guard !names.isEmpty, !searching else { return }
         let rows = model.entries.indices.filter { names.contains(model.entries[$0].name) }
         guard !rows.isEmpty else { return }
@@ -668,6 +676,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         case #selector(toggleHaptics(_:)): item.state = Feedback.shared.hapticsOn ? .on : .off; return true
         case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
         case #selector(toggleFavorite(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
+        case #selector(newFolder(_:)): return !atHome && !searching && !inTrash
+        case #selector(renameSelection(_:)), #selector(duplicateSelection(_:)), #selector(moveToTrash(_:)):
+            return (table.selectedRow >= 0 || table.clickedRow >= 0) && !tableScroll.isHidden && !inTrash
+        case #selector(putBackSelection(_:)): return inTrash && table.selectedRow >= 0
+        case #selector(undoTrash(_:)): return !lastTrashed.isEmpty
         case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
         case #selector(pasteMove(_:)): return !FileClipboard.fileURLs().isEmpty && !searching
         case #selector(goBack), #selector(showBackHistory(_:)): return !back.isEmpty
@@ -748,6 +761,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 table.selectRowIndexes(rows, byExtendingSelection: false)
             }
             statusLeft.stringValue = count(model.entries.count)
+            if let n = renameAfterChange, let r = model.entries.firstIndex(where: { $0.name == n }) {
+                renameAfterChange = nil
+                DispatchQueue.main.async { [weak self] in self?.beginRename(row: r) }
+            }
             let touched = model.lastChanged.filter { n in model.entries.contains { $0.name == n } }
             glow(Set(touched))
             if !touched.isEmpty && (caption.stringValue.isEmpty || caption.stringValue.hasSuffix("changed on disk")) {
@@ -870,14 +887,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             } else if !FileManager.default.fileExists(atPath: p) {
                 emptyState.show("No folder at that path", "\u{201C}\(p)\u{201D} doesn't exist. It may have been moved or renamed. Press Command-L to try another path.", figure: .missing)
             } else {
-                emptyState.show("Can't open this folder", accessDenied(p) ? MainWindowController.privacyHelp : err, figure: .denied)
+                if accessDenied(p) { showNoAccess() } else { emptyState.show("Can't open this folder", err, figure: .denied) }
             }
         } else if searching {
             if hits.isEmpty && searchDone {
                 emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Spotlight and the filename index found nothing with that in its name, here or in any folder inside.", figure: .noMatches)
             } else { emptyState.isHidden = true }
         } else if !model.isLoading && model.entries.isEmpty && accessDenied(model.path) {
-            emptyState.show("File Scout isn't allowed in here", MainWindowController.privacyHelp, figure: .denied)
+            showNoAccess()
+        } else if !model.isLoading && model.entries.isEmpty && inTrash {
+            emptyState.show("The Trash is empty", "Things you move to the Trash (⌘⌫) show up here until it's emptied.", figure: .empty)
         } else if !model.isLoading && model.entries.isEmpty {
             let hidden = model.showHidden ? [] : hiddenItems(model.path)
             if !hidden.isEmpty {
@@ -889,6 +908,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         } else {
             emptyState.isHidden = true
         }
+    }
+
+    /// Blocked by macOS privacy: say which permission, with a button to its page.
+    private func showNoAccess() {
+        let trash = model.path == MainWindowController.trashPath
+        emptyState.show(trash ? "The Trash needs Full Disk Access" : "File Scout isn't allowed in here",
+                        trash ? "macOS keeps every app out of the Trash unless you allow it. Turn File Scout on under Full Disk Access, then press ⌘R." : MainWindowController.privacyHelp,
+                        figure: .denied,
+                        action: ("Open Full Disk Access settings", { [weak self] in self?.openPrivacySettings(nil) }))
     }
 
     static let privacyHelp = "macOS is keeping File Scout out of this folder. Open System Settings › Privacy & Security › Files and Folders (or Full Disk Access), turn File Scout on, then press ⌘R. After an update you may need to turn it off and on again."
