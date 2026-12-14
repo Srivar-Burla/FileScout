@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.4"
+let appVersion = "0.4.1"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -116,8 +116,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Go to path…", #selector(MainWindowController.editPath(_:)), "l"),
             item("Go to folder…", #selector(MainWindowController.editPath(_:)), "g", [.command, .shift]),
         ])
+        menu("Help", [
+            item("File Scout Help", #selector(showHelp), "?"),
+            item("Keyboard Shortcuts", #selector(showShortcuts), "/"),
+        ])
         NSApp.mainMenu = bar
     }
+
+    @objc func showHelp() { HelpWindow.shared.show() }
+    @objc func showShortcuts() { HelpWindow.shared.show(shortcuts: true) }
 
     @objc func about() {
         let a = NSAlert()

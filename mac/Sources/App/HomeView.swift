@@ -51,6 +51,7 @@ fileprivate final class HomeCanvas: NSView {
     private var tiles: [HomeTile] = []
     private var rows: [HomeRow] = []
     private var drives: [DriveRow] = []
+    private let tips = TipCard()
     private let quickTitle = HomeCanvas.title("Quick access")
     private let drivesTitle = HomeCanvas.title("Drives")
     private let recentChip = Chip("Recent"), favChip = Chip("Favorites")
@@ -66,7 +67,13 @@ fileprivate final class HomeCanvas: NSView {
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         translatesAutoresizingMaskIntoConstraints = true
-        for v in [quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
+        for v in [tips, quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
+        tips.isHidden = UserDefaults.standard.bool(forKey: "tipsDismissed")
+        tips.onClose = { [weak self] in
+            UserDefaults.standard.set(true, forKey: "tipsDismissed")
+            self?.tips.isHidden = true
+            self?.relayout(width: self?.home?.contentView.bounds.width ?? 0)
+        }
         listNote.font = Theme.sans(13); listNote.textColor = Theme.inkMuted
         empty.translatesAutoresizingMaskIntoConstraints = true
         empty.isHidden = true
@@ -127,6 +134,10 @@ fileprivate final class HomeCanvas: NSView {
     func relayout(width w: CGFloat) {
         let pad = HomeCanvas.pad, gap = HomeCanvas.gap
         var y: CGFloat = 24
+        if !tips.isHidden {
+            tips.frame = NSRect(x: pad, y: y, width: min(w - pad * 2, 760), height: 56)
+            y += 56 + 24
+        }
         quickTitle.sizeToFit()
         quickTitle.setFrameOrigin(NSPoint(x: pad, y: y))
         y += 30
@@ -583,4 +594,51 @@ fileprivate final class Chip: NSView {
         let s = (title as NSString).size(withAttributes: attrs)
         (title as NSString).draw(at: NSPoint(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2), withAttributes: attrs)
     }
+}
+
+// MARK: first-time tips
+
+/// A card on Home until it is dismissed: the few things worth knowing first, and
+/// the way to the full guide.
+fileprivate final class TipCard: NSView {
+    var onClose: (() -> Void)?
+    private let guide = NSButton(title: "Open the guide", target: nil, action: nil)
+    private let close = GhostButton(.x, "Dismiss tips")
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        guide.isBordered = false
+        guide.attributedTitle = NSAttributedString(string: "Open the guide  ⌘/", attributes: [
+            .font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink,
+            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.line])
+        guide.target = self; guide.action = #selector(openGuide)
+        close.target = self; close.action = #selector(dismiss)
+        guide.translatesAutoresizingMaskIntoConstraints = true
+        close.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(guide); addSubview(close)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        guide.sizeToFit()
+        close.frame = NSRect(x: bounds.width - 40, y: (bounds.height - 34) / 2, width: 34, height: 34)
+        guide.setFrameOrigin(NSPoint(x: close.frame.minX - 8 - guide.frame.width, y: (bounds.height - guide.frame.height) / 2))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.md, yRadius: Theme.Radius.md)
+        Theme.sunken.setFill(); card.fill()
+        Theme.line.setStroke(); card.lineWidth = 1; card.stroke()
+        let textW = max(0, guide.frame.minX - 32)
+        let s = NSMutableAttributedString(string: "New here? ", attributes: [.font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink])
+        s.append(NSAttributedString(string: "Paste a path to go there, hold Back for history, drag files onto folders, ⌘D to star. Sounds and haptics are in the View menu.",
+                                    attributes: [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted]))
+        let r = NSRect(x: 16, y: 9, width: textW, height: bounds.height - 16)
+        s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    @objc private func openGuide() { HelpWindow.shared.show() }
+    @objc private func dismiss() { onClose?() }
 }
