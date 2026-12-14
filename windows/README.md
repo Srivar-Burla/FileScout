@@ -1,4 +1,4 @@
-# Treeline for Windows (planned)
+# File Scout for Windows (planned)
 
 Not built yet. The Mac prototype keeps folder reading, watching and search in
 `mac/Sources/Core`, behind a small surface, so a Windows version can supply the same

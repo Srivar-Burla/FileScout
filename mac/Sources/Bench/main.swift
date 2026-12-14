@@ -1,10 +1,10 @@
 import Foundation
 
-// treeline-bench: checks Treeline's speed budget on this Mac.
+// filescout-bench: checks File Scout's speed budget on this Mac.
 //
-//   treeline-bench                     run everything with defaults
-//   treeline-bench --files 100000      size of the big flat folder
-//   treeline-bench --app Treeline.app  also time first rows drawn in the real window
+//   filescout-bench                     run everything with defaults
+//   filescout-bench --files 100000      size of the big flat folder
+//   filescout-bench --app File Scout.app  also time first rows drawn in the real window
 //
 // Exit code 0 when every budget passes, 1 otherwise.
 
@@ -19,7 +19,7 @@ let fileCount = Int(opt("--files") ?? "") ?? 100_000
 let treeFolders = 1_000, treeFilesPerFolder = 100
 let runs = 5
 let appPath = opt("--app")
-let caches = (NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()) + "/Treeline"
+let caches = (NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()) + "/FileScout"
 let flatDir = opt("--dir") ?? "\(caches)/bench-flat-\(fileCount)"
 let treeDir = "\(caches)/bench-tree"
 
@@ -34,7 +34,7 @@ func touch(_ path: String) {
 }
 
 func prepareFlat() {
-    let done = flatDir + "/.treeline-bench-ready"
+    let done = flatDir + "/.filescout-bench-ready"
     if FileManager.default.fileExists(atPath: done) { return }
     print("Creating \(fileCount) files in \(flatDir) (one time, about a minute) ...")
     try? FileManager.default.removeItem(atPath: flatDir)
@@ -49,7 +49,7 @@ func prepareFlat() {
 }
 
 func prepareTree() {
-    let done = treeDir + "/.treeline-bench-ready"
+    let done = treeDir + "/.filescout-bench-ready"
     if FileManager.default.fileExists(atPath: done) { return }
     print("Creating a \(treeFolders * treeFilesPerFolder)-file tree in \(treeDir) (one time) ...")
     try? FileManager.default.removeItem(atPath: treeDir)
@@ -68,7 +68,7 @@ prepareTree()
 
 var budgets: [Budget] = []
 print("")
-print("Treeline speed budget, \(runs) runs each, median shown")
+print("File Scout speed budget, \(runs) runs each, median shown")
 print("Folder: \(flatDir)")
 print("")
 
@@ -143,7 +143,7 @@ budgets.append(Budget(name: "One-letter search (index)", limitMs: 50, resultMs: 
 
 // 5. Real window: time until the first rows are drawn.
 if let app = appPath {
-    let exe = app.hasSuffix(".app") ? app + "/Contents/MacOS/Treeline" : app
+    let exe = app.hasSuffix(".app") ? app + "/Contents/MacOS/FileScout" : app
     var drawn: [Double] = []
     for _ in 0..<3 {
         let p = Process()

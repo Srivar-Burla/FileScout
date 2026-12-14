@@ -21,7 +21,7 @@ public final class Search {
     private var cancelled = false
     private var pendingSources = 0
     private let started = DispatchTime.now().uptimeNanoseconds
-    private let statQueue = DispatchQueue(label: "treeline.search.stat", qos: .userInitiated)
+    private let statQueue = DispatchQueue(label: "filescout.search.stat", qos: .userInitiated)
     private let index: NameIndex?
     private var observers: [NSObjectProtocol] = []
 

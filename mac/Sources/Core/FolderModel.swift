@@ -23,8 +23,8 @@ public final class FolderModel {
     private var generation = 0
     private var watcher: FolderWatcher?
     private var all: [Entry] = []                // includes hidden items
-    private let readQueue = DispatchQueue(label: "treeline.read", qos: .userInitiated)
-    private let sortQueue = DispatchQueue(label: "treeline.sort", qos: .userInitiated)
+    private let readQueue = DispatchQueue(label: "filescout.read", qos: .userInitiated)
+    private let sortQueue = DispatchQueue(label: "filescout.sort", qos: .userInitiated)
 
     public init() {}
 

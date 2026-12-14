@@ -19,7 +19,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((String) -> Void)?
     private var groups: [Node] = []
     private var revealing = false
-    private let queue = DispatchQueue(label: "treeline.tree", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "filescout.tree", qos: .userInitiated)
 
     override init() {
         super.init()

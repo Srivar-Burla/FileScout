@@ -1,16 +1,16 @@
 #!/bin/bash
 # ---------------------------------------------------------------
 #  Treeline - one-time setup for macOS
-#  Builds Treeline.app and treeline-bench in this folder from the Swift sources,
+#  Builds File Scout.app and filescout-bench in this folder from the Swift sources,
 #  using Apple's own Swift compiler (Xcode Command Line Tools). Nothing else is
 #  downloaded or installed.
-#  TREELINE_UNATTENDED=1 skips the Terminal prompts. TREELINE_NO_OPEN=1 skips opening the app.
+#  FILESCOUT_UNATTENDED=1 skips the Terminal prompts. FILESCOUT_NO_OPEN=1 skips opening the app.
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
 VERSION="0.1"
 
-pause() { [ -n "$TREELINE_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
+pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
 
 echo
@@ -19,33 +19,33 @@ echo
 
 if ! xcrun --find swiftc >/dev/null 2>&1; then
   echo "Apple's Command Line Tools are needed to build Treeline (a one-time, free install from Apple)."
-  [ -n "$TREELINE_UNATTENDED" ] || xcode-select --install 2>/dev/null
+  [ -n "$FILESCOUT_UNATTENDED" ] || xcode-select --install 2>/dev/null
   fail "Finish the Command Line Tools install in the window that opened, then run this setup again."
 fi
 xcrun swiftc --version 2>&1 | head -1
 
 osascript -e 'tell application "Treeline" to quit' >/dev/null 2>&1
-pkill -x Treeline >/dev/null 2>&1
+pkill -x FileScout >/dev/null 2>&1
 
 ARCH="$(uname -m)"
 TARGET="$ARCH-apple-macos13.0"
-APP="$DIR/Treeline.app"
+APP="$DIR/File Scout.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" || fail "Could not create Treeline.app here."
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" || fail "Could not create File Scout.app here."
 
 CORE=(Sources/Core/*.swift)
-ERR="${TMPDIR:-/tmp}/treeline-build-$$.txt"
+ERR="${TMPDIR:-/tmp}/filescout-build-$$.txt"
 
 build_all() {
-  xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name Treeline \
-    -o "$APP/Contents/MacOS/Treeline" "${CORE[@]}" Sources/App/*.swift \
+  xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScout \
+    -o "$APP/Contents/MacOS/FileScout" "${CORE[@]}" Sources/App/*.swift \
     -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -lsqlite3 || return 1
-  xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name TreelineBench \
-    -o "$DIR/treeline-bench" "${CORE[@]}" Sources/Bench/main.swift \
+  xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScoutBench \
+    -o "$DIR/filescout-bench" "${CORE[@]}" Sources/Bench/main.swift \
     -framework CoreServices -lsqlite3 || return 1
 }
 
-echo "Building Treeline.app and treeline-bench for $ARCH (about a minute) ..."
+echo "Building File Scout.app and filescout-bench for $ARCH (about a minute) ..."
 # Some Command Line Tools ship an SDK newer than their own compiler. If the default
 # SDK fails, try the other installed SDKs, newest first.
 if ! build_all 2>"$ERR"; then
@@ -56,7 +56,7 @@ if ! build_all 2>"$ERR"; then
   done
   if [ $built -ne 1 ]; then
     grep -E "error|warning: unre" "$ERR" | head -40
-    [ -n "$TREELINE_VERBOSE" ] && cat "$ERR"
+    [ -n "$FILESCOUT_VERBOSE" ] && cat "$ERR"
     rm -f "$ERR"
     fail "The build failed. Send the messages above to Claude."
   fi
@@ -64,7 +64,7 @@ fi
 rm -f "$ERR"
 
 # Icon from AppIcon.png
-ICONSET="${TMPDIR:-/tmp}/Treeline-$$.iconset"
+ICONSET="${TMPDIR:-/tmp}/FileScout-$$.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
   sips -z $s $s AppIcon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null 2>&1
@@ -80,11 +80,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Treeline</string>
   <key>CFBundleDisplayName</key><string>Treeline</string>
-  <key>CFBundleIdentifier</key><string>local.linework.treeline</string>
+  <key>CFBundleIdentifier</key><string>local.linework.filescout</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleExecutable</key><string>Treeline</string>
+  <key>CFBundleExecutable</key><string>FileScout</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -98,17 +98,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad-hoc signature: for this Mac only, no Apple Developer ID.
-codesign --force --sign - --identifier local.linework.treeline "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
-codesign --force --sign - "$DIR/treeline-bench" >/dev/null 2>&1
-defaults write local.linework.treeline NSQuitAlwaysKeepsWindows -bool false 2>/dev/null
+codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
+codesign --force --sign - "$DIR/filescout-bench" >/dev/null 2>&1
+defaults write local.linework.filescout NSQuitAlwaysKeepsWindows -bool false 2>/dev/null
 xattr -dr com.apple.quarantine "$DIR" 2>/dev/null
 touch "$APP"
 
 echo
 echo "Setup finished."
-echo "  Treeline.app      the file browser"
-echo "  treeline-bench    the speed check: ./treeline-bench --app Treeline.app"
-[ -n "$TREELINE_NO_OPEN" ] || open "$APP"
+echo "  File Scout.app      the file browser"
+echo "  filescout-bench    the speed check: ./filescout-bench --app File Scout.app"
+[ -n "$FILESCOUT_NO_OPEN" ] || open "$APP"
 echo
 pause "Press any key to close."
 echo

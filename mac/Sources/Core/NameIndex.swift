@@ -6,12 +6,12 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 /// A small SQLite filename index for folders Spotlight skips (hidden folders, excluded
 /// locations, drives without a Spotlight index). Names are stored in an FTS5 table
 /// with the trigram tokenizer, so "any part of a name" queries use the index instead
-/// of scanning. Kept current by FSEvents while Treeline runs.
+/// of scanning. Kept current by FSEvents while File Scout runs.
 public final class NameIndex {
     private var db: OpaquePointer?
     private let lock = NSLock()
     private var watchers: [String: FolderWatcher] = [:]
-    private let buildQueue = DispatchQueue(label: "treeline.index", qos: .utility)
+    private let buildQueue = DispatchQueue(label: "filescout.index", qos: .utility)
     public private(set) var building: Set<String> = []
 
     public init(file: String) throws {

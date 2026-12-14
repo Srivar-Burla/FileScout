@@ -5,7 +5,7 @@ public struct ReadError: Error, CustomStringConvertible {
     public let code: Int32
     public var description: String {
         switch code {
-        case EACCES, EPERM: return "Treeline isn't allowed to read this folder. Allow it in System Settings, Privacy & Security, Files and Folders."
+        case EACCES, EPERM: return "File Scout isn't allowed to read this folder. Allow it in System Settings, Privacy & Security, Files and Folders."
         case ENOENT: return "This folder no longer exists."
         default: return String(cString: strerror(code))
         }

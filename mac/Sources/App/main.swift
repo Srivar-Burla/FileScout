@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
         main = MainWindowController()
         let support = (NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first ?? NSHomeDirectory())
-        main.index = try? NameIndex(file: support + "/Treeline/names.sqlite")
+        main.index = try? NameIndex(file: support + "/File Scout/names.sqlite")
         main.index?.watchAll()
 
         var start = NSHomeDirectory()
@@ -45,11 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
         let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
-        menu("Treeline", [
-            item("About Treeline", #selector(about), ""),
+        menu("File Scout", [
+            item("About File Scout", #selector(about), ""),
             .separator(),
-            item("Hide Treeline", #selector(NSApplication.hide(_:)), "h"),
-            item("Quit Treeline", #selector(NSApplication.terminate(_:)), "q"),
+            item("Hide File Scout", #selector(NSApplication.hide(_:)), "h"),
+            item("Quit File Scout", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
             item("Open", #selector(MainWindowController.openSelection), down),
@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func about() {
         let a = NSAlert()
-        a.messageText = "Treeline \(appVersion)"
+        a.messageText = "File Scout \(appVersion)"
         a.informativeText = "A fast, single-pane file browser. Open source, MIT licence."
         a.runModal()
     }

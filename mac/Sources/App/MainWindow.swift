@@ -68,7 +68,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         win.titleVisibility = .hidden
         win.minSize = NSSize(width: 640, height: 360)
         win.backgroundColor = Theme.bg
-        win.setFrameAutosaveName("TreelineMain")
+        win.setFrameAutosaveName("FileScoutMain")
         if win.frame.origin == .zero { win.center() }
         super.init(window: win)
         win.delegate = self
@@ -92,7 +92,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
 
         // Top bar: [traffic lights] < > ↑  path ............ [search]
-        let name = NSTextField(labelWithString: "Treeline")
+        let name = NSTextField(labelWithString: "File Scout")
         name.font = Theme.sans(15, medium: true); name.textColor = Theme.ink
         pathLabel.font = Theme.body; pathLabel.textColor = Theme.inkMuted
         pathLabel.lineBreakMode = .byTruncatingHead
@@ -144,7 +144,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.doubleAction = #selector(openSelection)
         table.onOpen = { [weak self] in self?.openSelection() }
         table.onUp = { [weak self] in self?.goUp() }
-        table.autosaveName = "TreelineColumns"
+        table.autosaveName = "FileScoutColumns"
         table.autosaveTableColumns = true
         addColumn("name", "Name", 380, sort: .name)
         addColumn("folder", "Folder", 260, sort: nil)

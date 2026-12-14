@@ -1,11 +1,11 @@
-# Treeline for Mac
+# File Scout for Mac
 
 ## Install
 
-1. Put this `mac` folder where you want Treeline to live, for example `~/Applications/Treeline`.
-2. Double-click **Set up Treeline.command**. It builds `Treeline.app` and `treeline-bench` with
-   Apple's free Command Line Tools (it offers to install them if needed) and opens Treeline.
-3. The first time you open Desktop, Documents or Downloads, macOS asks whether Treeline may
+1. Put this `mac` folder where you want File Scout to live, for example `~/Applications/File Scout`.
+2. Double-click **Set up File Scout.command**. It builds `File Scout.app` and `filescout-bench` with
+   Apple's free Command Line Tools (it offers to install them if needed) and opens File Scout.
+3. The first time you open Desktop, Documents or Downloads, macOS asks whether File Scout may
    read that folder. Allow it.
 
 The app is signed for this Mac only (ad-hoc), so there is no Apple Developer ID involved.
@@ -21,16 +21,16 @@ The app is signed for this Mac only (ad-hoc), so there is no Apple Developer ID 
 - The status bar shows how long the folder took: first rows, then all items.
 
 The first search in a folder also builds a filename index for it in the background
-(stored in `~/Library/Application Support/Treeline/names.sqlite`), so later searches
+(stored in `~/Library/Application Support/File Scout/names.sqlite`), so later searches
 also find files Spotlight skips, such as those in hidden folders.
 
 ## Speed check
 
 ```
-./treeline-bench --app Treeline.app
+./filescout-bench --app File Scout.app
 ```
 
-The first run creates test folders in `~/Library/Caches/Treeline` (about a minute).
+The first run creates test folders in `~/Library/Caches/FileScout` (about a minute).
 Add `--files 250000` to try a bigger folder.
 
 ## Code
@@ -44,7 +44,7 @@ Add `--files 250000` to try a bigger folder.
 | `Sources/Core/NameIndex.swift` | SQLite FTS5 trigram filename index |
 | `Sources/Core/Search.swift` | Spotlight + index search, streamed and cancellable |
 | `Sources/App/*.swift` | AppKit window: tree, list, top bar, status bar (Linework look) |
-| `Sources/Bench/main.swift` | `treeline-bench` |
+| `Sources/Bench/main.swift` | `filescout-bench` |
 
 `Sources/Core` has no AppKit in it. A Windows version can provide the same pieces with
 Windows APIs (see `../windows/README.md`).
@@ -52,6 +52,6 @@ Windows APIs (see `../windows/README.md`).
 ## If something goes wrong
 
 - **"The build failed"**: send the messages shown to Claude. Run with
-  `TREELINE_VERBOSE=1 ./Set\ up\ Treeline.command` for the full log.
-- **A folder shows "Treeline isn't allowed to read this folder"**: open System Settings,
-  Privacy & Security, Files and Folders (or Full Disk Access), and allow Treeline.
+  `FILESCOUT_VERBOSE=1 ./Set\ up\ File\ Scout.command` for the full log.
+- **A folder shows "File Scout isn't allowed to read this folder"**: open System Settings,
+  Privacy & Security, Files and Folders (or Full Disk Access), and allow File Scout.
