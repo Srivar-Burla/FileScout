@@ -299,17 +299,26 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         hoverRow = row
         liftLids()
         hoverView?.hovered = false
+        hoverView?.peek = false
         hoverView = nil
         if row >= 0, let n = outline.item(atRow: row) as? Node, !n.isGroup,
            let rv = outline.rowView(atRow: row, makeIfNecessary: false) as? LineRowView {
+            // The same ink outline the list's hover draws here, so both panels answer alike.
             rv.hovered = true
+            rv.peek = true
             hoverView = rv
             Feedback.shared.play(.hover)
+            onHover?(n.path)
+        } else {
+            onHover?(nil)
         }
     }
+    /// The pointer rests on a folder in the tree (nil when it leaves): the list
+    /// highlights the same folder when it shows it, and the path bar previews it.
+    var onHover: ((String?) -> Void)?
     private weak var hoverView: LineRowView?
     @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids(); hoverView?.hovered = false; hoverView = nil }
+    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids(); hoverView?.hovered = false; hoverView?.peek = false; hoverView = nil; onHover?(nil) }
 
     /// The folder under the pointer lifts its flap fully, its neighbours a third,
     /// the next ones a tenth.
@@ -339,17 +348,24 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// Outlines the folder `path` in the tree while the list's pointer rests on it,
     /// if that folder's row is on screen. nil clears it.
     func peek(_ path: String?) {
-        peeked?.peek = false
+        if peeked !== hoverView { peeked?.peek = false }
         peeked = nil
         guard let path = path else { return }
+        // The same folder can show in several branches (Applications under Places
+        // and under Macintosh HD). Outline the one inside the folder the list shows,
+        // that is, a child of the selected row; else the first one in view.
+        let selected = outline.item(atRow: outline.selectedRow) as? Node
         let visible = outline.rows(in: outline.visibleRect)
+        var best: (Int, Bool)?
         for r in visible.location..<(visible.location + visible.length) {
-            if let n = outline.item(atRow: r) as? Node, n.path == path,
-               let rv = outline.rowView(atRow: r, makeIfNecessary: false) as? LineRowView {
-                rv.peek = true
-                peeked = rv
-                return
-            }
+            guard let n = outline.item(atRow: r) as? Node, n.path == path else { continue }
+            let child = selected != nil && outline.parent(forItem: n) as? Node === selected
+            if child { best = (r, true); break }
+            if best == nil { best = (r, false) }
+        }
+        if let (r, _) = best, let rv = outline.rowView(atRow: r, makeIfNecessary: false) as? LineRowView {
+            rv.peek = true
+            peeked = rv
         }
     }
 

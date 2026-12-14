@@ -268,6 +268,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.onUp = { [weak self] in self?.goUp() }
         table.onSpace = { [weak self] in self?.quickLook(nil) }
         sidebar.menuFor = { [weak self] p in self?.treeMenu(for: p) }
+        sidebar.onHover = { [weak self] p in self?.treeHovered(p) }
         homeView.extendMenu = { [weak self] m, p in self?.extendHomeMenu(m, p) }
         table.onGather = { Feedback.shared.play(.hover) }
         table.autosaveName = "FileScoutColumns"
@@ -643,6 +644,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { hoverRow = -1; clearHover() }
     private weak var hoverView: NSView?
+
+    /// The tree's hover, mirrored: the list row for that folder lights up (when the
+    /// list shows it) and the path bar previews it, as a list hover does the other way.
+    private func treeHovered(_ p: String?) {
+        (hoverView as? LineRowView)?.hovered = false
+        hoverView = nil
+        hoverRow = -1
+        guard let p = p, !atHome, !searching, !tableScroll.isHidden,
+              (p as NSString).deletingLastPathComponent == model.path || (model.path == "/" && p.split(separator: "/").count == 1),
+              let i = model.entries.firstIndex(where: { $0.name == (p as NSString).lastPathComponent }) else {
+            pathBar.preview(nil); return
+        }
+        let rv = table.rowView(atRow: i, makeIfNecessary: false) as? LineRowView
+        rv?.hovered = true
+        hoverView = rv
+        pathBar.preview(model.entries[i].name)
+    }
 
     private func clearHover() {
         (hoverView as? LineRowView)?.hovered = false
