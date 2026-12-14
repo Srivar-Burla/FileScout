@@ -78,12 +78,20 @@ done < <(security list-keychains -d user)
 security create-keychain -p "$PASS" "$KC"
 security list-keychains -d user -s "${SEARCH[@]}"      # put the list back as it was
 security set-keychain-settings "$KC"                    # no auto-lock timer
-security unlock-keychain -p "$PASS" "$KC"
+# Check the saved password really opens it, before anything depends on it.
+security lock-keychain "$KC"
+if ! security unlock-keychain -p "$(cat "$PASS_FILE")" "$KC"; then
+  echo "[!] The new keychain doesn't open with its saved password. Nothing else was changed."
+  exit 1
+fi
 security import "$TMP/id.p12" -k "$KC" -P "$PASS" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KC" >/dev/null
 
 set +e
-trust "$TMP/cert.pem"
+# codesign signs with an untrusted self-signed certificate, and the signature stays
+# the same each build, which is what macOS permissions follow. Trust is only needed
+# if signing fails: run this again with --trust then (asks for your login password).
+security lock-keychain "$KC"
 echo
 echo "Done. Run \"Set up File Scout.command\" to rebuild File Scout with this signature."
 echo "Allow folder access once more after that rebuild; later updates keep it."
