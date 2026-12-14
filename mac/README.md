@@ -5,10 +5,17 @@
 1. Put this `mac` folder where you want File Scout to live, for example `~/Applications/File Scout`.
 2. Double-click **Set up File Scout.command**. It builds `File Scout.app` and `filescout-bench` with
    Apple's free Command Line Tools (it offers to install them if needed) and opens File Scout.
-3. The first time you open Desktop, Documents or Downloads, macOS asks whether File Scout may
-   read that folder. Allow it.
+3. File Scout opens on Home with a card asking for **Full Disk Access**. macOS doesn't let apps
+   ask for this with a pop-up, so the card's **Open Settings** button takes you to
+   System Settings > Privacy & Security > Full Disk Access: switch File Scout on. The card
+   notices when it's on and goes away. (Choose "Not now" to skip; macOS then asks folder by
+   folder, and the Help menu keeps an "Open Full Disk Access Settings" item.)
 
-The app is signed for this Mac only (ad-hoc), so there is no Apple Developer ID involved.
+Setup makes a free "File Scout Local Signing" certificate the first time (in its own keychain
+under ~/Library/Application Support/File Scout/signing, no prompts, nothing uploaded) and signs
+every build with it. macOS remembers permissions by signature, so access you grant once
+survives updates. No Apple Developer ID is involved. Set `FILESCOUT_ADHOC=1` to sign ad-hoc
+instead (then macOS asks again after each update).
 
 ## Use
 

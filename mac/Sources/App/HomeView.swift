@@ -54,6 +54,10 @@ fileprivate final class HomeCanvas: NSView {
     private var rows: [HomeRow] = []
     private var drives: [DriveRow] = []
     private let tips = TipCard()
+    private let access = TipCard(lead: "See all your files. ",
+                                 text: "Turn on Full Disk Access for File Scout so Desktop, Documents, Downloads, the Trash and other apps' folders open without asking. It stays on through updates.",
+                                 button: "Open Settings", closeLabel: "Not now")
+    private var accessTimer: Timer?
     private let quickTitle = HomeCanvas.title("Quick access")
     private let drivesTitle = HomeCanvas.title("Drives")
     private let recentChip = Chip("Recent"), favChip = Chip("Favorites")
@@ -68,8 +72,21 @@ fileprivate final class HomeCanvas: NSView {
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         translatesAutoresizingMaskIntoConstraints = true
-        for v in [tips, quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
+        for v in [access, tips, quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
         tips.isHidden = UserDefaults.standard.bool(forKey: "tipsDismissed")
+        access.isHidden = FullDiskAccess.granted || UserDefaults.standard.bool(forKey: FullDiskAccess.dismissedKey)
+        access.onAction = { [weak self] in
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+            self?.watchAccess()
+        }
+        access.onClose = { [weak self] in
+            UserDefaults.standard.set(true, forKey: FullDiskAccess.dismissedKey)
+            self?.access.isHidden = true
+            self?.relayout(width: self?.home?.contentView.bounds.width ?? 0)
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.checkAccess()
+        }
         tips.onClose = { [weak self] in
             UserDefaults.standard.set(true, forKey: "tipsDismissed")
             self?.tips.isHidden = true
@@ -134,6 +151,10 @@ fileprivate final class HomeCanvas: NSView {
     func relayout(width w: CGFloat) {
         let pad = HomeCanvas.pad, gap = HomeCanvas.gap
         var y: CGFloat = 24
+        if !access.isHidden {
+            access.frame = NSRect(x: pad, y: y, width: min(w - pad * 2, 760), height: 56)
+            y += 56 + 12
+        }
         if !tips.isHidden {
             tips.frame = NSRect(x: pad, y: y, width: min(w - pad * 2, 760), height: 56)
             y += 56 + 24
@@ -173,6 +194,28 @@ fileprivate final class HomeCanvas: NSView {
         y += 24
         let h = max(y, home?.contentView.bounds.height ?? 0)
         if frame.size != NSSize(width: w, height: h) { setFrameSize(NSSize(width: w, height: h)) }
+    }
+
+    /// While System Settings is open, look every 2 s; macOS applies the switch
+    /// to File Scout as soon as it's on.
+    private func watchAccess() {
+        accessTimer?.invalidate()
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+            guard let self = self else { t.invalidate(); return }
+            if self.checkAccess() { t.invalidate() }
+        }
+    }
+
+    @discardableResult
+    private func checkAccess() -> Bool {
+        guard !access.isHidden else { return true }
+        guard FullDiskAccess.granted else { return false }
+        access.isHidden = true
+        accessTimer?.invalidate()
+        Feedback.shared.play(.copied)
+        home?.onCaption?("Full Disk Access is on · every folder opens now")
+        relayout(width: home?.contentView.bounds.width ?? bounds.width)
+        return true
     }
 
     private func updateSummary() {
@@ -606,17 +649,24 @@ fileprivate final class Chip: NSView {
 /// the way to the full guide.
 fileprivate final class TipCard: NSView {
     var onClose: (() -> Void)?
-    private let guide = NSButton(title: "Open the guide", target: nil, action: nil)
-    private let close = GhostButton(.x, "Dismiss tips")
+    var onAction: (() -> Void)?
+    private let lead: String
+    private let text: String
+    private let guide = NSButton(title: "", target: nil, action: nil)
+    private let close: GhostButton
     override var isFlipped: Bool { true }
 
-    init() {
+    init(lead: String = "New here? ",
+         text: String = "Paste a path to go there, hold Back for history, drag files onto folders, ⌘D to star. Sounds and haptics: the sliders button at the top.",
+         button: String = "Open the guide  ⌘/", closeLabel: String = "Dismiss tips") {
+        self.lead = lead; self.text = text
+        close = GhostButton(.x, closeLabel)
         super.init(frame: .zero)
         guide.isBordered = false
-        guide.attributedTitle = NSAttributedString(string: "Open the guide  ⌘/", attributes: [
+        guide.attributedTitle = NSAttributedString(string: button, attributes: [
             .font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink,
             .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.line])
-        guide.target = self; guide.action = #selector(openGuide)
+        guide.target = self; guide.action = #selector(act)
         close.target = self; close.action = #selector(dismiss)
         guide.translatesAutoresizingMaskIntoConstraints = true
         close.translatesAutoresizingMaskIntoConstraints = true
@@ -636,15 +686,27 @@ fileprivate final class TipCard: NSView {
         Theme.sunken.setFill(); card.fill()
         Theme.line.setStroke(); card.lineWidth = 1; card.stroke()
         let textW = max(0, guide.frame.minX - 32)
-        let s = NSMutableAttributedString(string: "New here? ", attributes: [.font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink])
-        s.append(NSAttributedString(string: "Paste a path to go there, hold Back for history, drag files onto folders, ⌘D to star. Sounds and haptics: the sliders button at the top.",
-                                    attributes: [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted]))
+        let s = NSMutableAttributedString(string: lead, attributes: [.font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink])
+        s.append(NSAttributedString(string: text, attributes: [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted]))
         let r = NSRect(x: 16, y: 9, width: textW, height: bounds.height - 16)
         s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    @objc private func openGuide() { HelpWindow.shared.show() }
+    @objc private func act() { if let a = onAction { a() } else { HelpWindow.shared.show() } }
     @objc private func dismiss() { onClose?() }
+}
+
+/// Full Disk Access can't be asked for with a system prompt; macOS only lets the
+/// person switch it on in System Settings. File Scout checks by trying to read a
+/// file only readable with that access.
+enum FullDiskAccess {
+    static var granted: Bool {
+        let probe = NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db"
+        guard let h = FileHandle(forReadingAtPath: probe) else { return false }
+        try? h.close()
+        return true
+    }
+    static let dismissedKey = "fullDiskAccessCardDismissed"
 }
 
 // MARK: the tile's folder

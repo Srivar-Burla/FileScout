@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
-VERSION="0.6.6"
+VERSION="0.6.7"
 
 pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
@@ -108,6 +108,12 @@ PLIST
 SIGN_DIR="$HOME/Library/Application Support/File Scout/signing"
 SIGN_KC="$SIGN_DIR/filescout-signing.keychain-db"
 SIGNED=""
+# First install on this Mac: make the File Scout signing certificate (no prompts,
+# free, stays on this Mac), so permissions granted once survive every update.
+if [ -z "$FILESCOUT_ADHOC" ] && [ ! -f "$SIGN_KC" ] && [ -f "$DIR/Make File Scout signing certificate.command" ]; then
+  echo "Making the File Scout signing certificate (one time)..."
+  bash "$DIR/Make File Scout signing certificate.command" >/dev/null 2>&1 || echo "(Couldn't make it; using an ad-hoc signature.)"
+fi
 if [ -z "$FILESCOUT_ADHOC" ] && [ -f "$SIGN_KC" ] && [ -f "$SIGN_DIR/keychain-password" ]; then
   security unlock-keychain -p "$(cat "$SIGN_DIR/keychain-password")" "$SIGN_KC" 2>/dev/null
   # codesign only finds identities in keychains on the search list, so the File Scout
