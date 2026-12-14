@@ -302,6 +302,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         lastError = nil
         emptyState.isHidden = true
         if model.path != home { model.open(home); table.reloadData() }
+        clearHover()
         syncHomeVisibility()
         homeView.refresh()
         pathBar.showHome()
@@ -526,6 +527,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // MARK: pointer over the list: caption, tree peek, path preview
 
     override func mouseMoved(with event: NSEvent) {
+        // The list's tracking area still reports while Home covers it.
+        guard !tableScroll.isHidden else { if hoverRow != -1 { hoverRow = -1; clearHover() }; return }
         let row = table.row(at: table.convert(event.locationInWindow, from: nil))
         guard row != hoverRow else { return }
         hoverRow = row

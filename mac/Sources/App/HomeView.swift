@@ -60,7 +60,6 @@ fileprivate final class HomeCanvas: NSView {
     private var shelf: Shelf = .recent
     private var recent: [(String, Date)] = []
     private var query: NSMetadataQuery?
-    private var hoverTile = -1
     private(set) var summary = ""
     private static let pad: CGFloat = 32, tileW: CGFloat = 212, tileH: CGFloat = 64, gap: CGFloat = 12
 
@@ -81,7 +80,6 @@ fileprivate final class HomeCanvas: NSView {
         recentChip.selected = true
         recentChip.onClick = { [weak self] in self?.pick(.recent) }
         favChip.onClick = { [weak self] in self?.pick(.favorites) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -201,6 +199,7 @@ fileprivate final class HomeCanvas: NSView {
                   let p = item.value(forAttribute: kMDItemPath as String) as? String,
                   let d = item.value(forAttribute: kMDItemLastUsedDate as String) as? Date else { continue }
             if p.hasPrefix(lib) || p.split(separator: "/").contains(where: { $0.hasPrefix(".") }) { continue }
+            if ["app", "prefPane", "bundle"].contains((p as NSString).pathExtension) { continue }   // apps aren't files you work on
             out.append((p, d))
         }
         q.stop()
@@ -254,28 +253,6 @@ fileprivate final class HomeCanvas: NSView {
     func unstar(_ p: String) { Home.toggleFavorites([p]); rebuildRows() }
     func star(_ p: String) { Home.toggleFavorites([p]); say("starred \((p as NSString).lastPathComponent)") }
 
-    // MARK: lids: the tile under the pointer lifts fully, its neighbours a third
-
-    override func mouseMoved(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        let i = tiles.firstIndex { $0.frame.insetBy(dx: -6, dy: -6).contains(p) } ?? -1
-        guard i != hoverTile else { return }
-        hoverTile = i
-        liftLids()
-    }
-    override func mouseExited(with e: NSEvent) { hoverTile = -1; liftLids() }
-
-    private func liftLids() {
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = reduce ? 0 : 0.7
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
-            for (i, t) in tiles.enumerated() {
-                let d = hoverTile < 0 ? 9 : abs(i - hoverTile)
-                t.icon.animator().lid = d == 0 ? 1 : (d == 1 ? 0.31 : (d == 2 ? 0.09 : 0))
-            }
-        }
-    }
 }
 
 // MARK: a Quick access tile
@@ -283,17 +260,16 @@ fileprivate final class HomeCanvas: NSView {
 fileprivate final class HomeTile: NSView {
     let path: String
     weak var canvas: HomeCanvas?
-    let icon = LidIcon()
-    private var hovering = false { didSet { needsDisplay = true } }
-    private var dropHover = false { didSet { needsDisplay = true } }
+    let icon = TileFolder()
+    private var hovering = false { didSet { needsDisplay = true; updateIcon() } }
+    private var dropHover = false { didSet { needsDisplay = true; updateIcon() } }
     private var springTimer: Timer?
     override var isFlipped: Bool { true }
 
     init(path: String) {
         self.path = path
         super.init(frame: NSRect(x: 0, y: 0, width: 212, height: 64))
-        icon.frame = NSRect(x: 14, y: 18, width: 28, height: 28)
-        icon.bounds = NSRect(x: 0, y: 0, width: 16, height: 16)
+        icon.frame = NSRect(x: 12, y: 16, width: 32, height: 32)
         addSubview(icon)
         registerForDraggedTypes([.fileURL])
         toolTip = path
@@ -311,15 +287,30 @@ fileprivate final class HomeTile: NSView {
     override func mouseEntered(with e: NSEvent) { hovering = true }
     override func mouseExited(with e: NSEvent) { hovering = false }
 
+    /// Hover: a sheet rises out of the folder (what's inside, one click away).
+    /// While a file is held over it, the folder opens wider to take it.
+    private func updateIcon() {
+        let target: CGFloat = dropHover ? 1 : (hovering ? 0.6 : 0)
+        icon.ground = Theme.surface
+        icon.active = hovering || dropHover
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduce ? 0 : 0.5
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+            icon.animator().peek = target
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let card = NSBezierPath(roundedRect: r, xRadius: Theme.Radius.md, yRadius: Theme.Radius.md)
-        (hovering ? Theme.hover : Theme.surface).setFill(); card.fill()
+        Theme.surface.setFill(); card.fill()
+        card.lineWidth = 1
         if dropHover {
-            Theme.ink.setStroke(); card.lineWidth = 1
+            Theme.ink.setStroke()
             card.setLineDash([3, 3], count: 2, phase: 0)
         } else {
-            Theme.line.setStroke(); card.lineWidth = 1
+            (hovering ? Theme.ink : Theme.line).setStroke()
         }
         card.stroke()
         let name = (path as NSString).lastPathComponent
@@ -356,7 +347,6 @@ fileprivate final class HomeTile: NSView {
         if !op.isEmpty && !dropHover {
             dropHover = true
             Feedback.shared.play(.aim)
-            icon.animator().lid = 1
             springTimer?.invalidate()
             springTimer = Timer.scheduledTimer(withTimeInterval: SpringLoader.delay, repeats: false) { [weak self] _ in
                 guard let self = self else { return }
@@ -379,7 +369,6 @@ fileprivate final class HomeTile: NSView {
     private func endDrop() {
         springTimer?.invalidate(); springTimer = nil
         dropHover = false
-        icon.animator().lid = 0
     }
 }
 
@@ -641,4 +630,62 @@ fileprivate final class TipCard: NSView {
 
     @objc private func openGuide() { HelpWindow.shared.show() }
     @objc private func dismiss() { onClose?() }
+}
+
+// MARK: the tile's folder
+
+/// A closed line folder drawn at tile size. `peek` (0 to 1) raises a sheet out of
+/// it; at 1 the front also tips forward, open to take a dropped file.
+fileprivate final class TileFolder: NSView {
+    @objc dynamic var peek: CGFloat = 0 { didSet { needsDisplay = true } }
+    var active = false { didSet { needsDisplay = true } }
+    var ground: NSColor = Theme.surface { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        key == "peek" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = active ? Theme.ink : Theme.inkMuted
+        let lw: CGFloat = 1.25
+        // Back with its tab.
+        let back = NSBezierPath()
+        back.move(to: NSPoint(x: 4, y: 26))
+        back.line(to: NSPoint(x: 4, y: 7.5))
+        back.appendArc(from: NSPoint(x: 4, y: 6), to: NSPoint(x: 5.5, y: 6), radius: 1.5)
+        back.line(to: NSPoint(x: 11.5, y: 6))
+        back.line(to: NSPoint(x: 13.5, y: 8.5))
+        back.line(to: NSPoint(x: 26.5, y: 8.5))
+        back.appendArc(from: NSPoint(x: 28, y: 8.5), to: NSPoint(x: 28, y: 10), radius: 1.5)
+        back.line(to: NSPoint(x: 28, y: 26))
+        back.lineWidth = lw; back.lineJoinStyle = .round
+        ground.setFill(); back.fill()
+        ink.setStroke(); back.stroke()
+        // The sheet: tucked inside at rest, rising as it peeks.
+        let rise = 7 * peek
+        let sheet = NSRect(x: 8.5, y: 11 - rise, width: 15, height: 14)
+        let sp = NSBezierPath(roundedRect: sheet, xRadius: 1.2, yRadius: 1.2)
+        sp.lineWidth = lw
+        ground.setFill(); sp.fill()
+        (active ? Theme.ink : Theme.inkFaint).setStroke(); sp.stroke()
+        let lines = NSBezierPath()
+        for i in 0..<2 {
+            let y = sheet.minY + 3.5 + CGFloat(i) * 3
+            lines.move(to: NSPoint(x: sheet.minX + 3, y: y)); lines.line(to: NSPoint(x: sheet.maxX - (i == 1 ? 6 : 3), y: y))
+        }
+        lines.lineWidth = 1; lines.lineCapStyle = .round
+        Theme.inkFaint.setStroke(); lines.stroke()
+        // The front: tips forward a little past 0.6, so the folder opens to a drop.
+        let tip = max(0, peek - 0.6) / 0.4 * 3
+        let front = NSBezierPath()
+        front.move(to: NSPoint(x: 4, y: 26))
+        front.line(to: NSPoint(x: 4 - tip * 0.4, y: 13.5 + tip))
+        front.line(to: NSPoint(x: 28 + tip * 0.4, y: 13.5 + tip))
+        front.line(to: NSPoint(x: 28, y: 26))
+        front.close()
+        front.lineWidth = lw; front.lineJoinStyle = .round
+        ground.setFill(); front.fill()
+        ink.setStroke(); front.stroke()
+    }
 }
