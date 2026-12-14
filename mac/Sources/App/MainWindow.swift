@@ -65,7 +65,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var forward: [String] = []
     private var search: Search?
     private var hits: [Search.Hit] = []
-    private var searching: Bool { search != nil }
+    var searching: Bool { search != nil }
     private var searchTimer: Timer?
     private var searchDone = false
     private var firstRowsMs: Double?
