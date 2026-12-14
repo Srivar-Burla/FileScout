@@ -101,8 +101,28 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: for this Mac only, no Apple Developer ID.
-codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
+# Signature. With the File Scout signing certificate (made once by
+# "Make File Scout signing certificate.command") every build carries the same
+# signature, so macOS keeps folder access and Full Disk Access across updates.
+# Without it: an ad-hoc signature, and macOS asks for permissions again after updates.
+SIGN_DIR="$HOME/Library/Application Support/File Scout/signing"
+SIGN_KC="$SIGN_DIR/filescout-signing.keychain-db"
+SIGNED=""
+if [ -z "$FILESCOUT_ADHOC" ] && [ -f "$SIGN_KC" ] && [ -f "$SIGN_DIR/keychain-password" ]; then
+  security unlock-keychain -p "$(cat "$SIGN_DIR/keychain-password")" "$SIGN_KC" 2>/dev/null
+  if codesign --force --keychain "$SIGN_KC" --sign "File Scout Local Signing" \
+       --identifier local.linework.filescout "$APP" >/dev/null 2>&1; then
+    SIGNED="File Scout Local Signing"
+  else
+    echo "(The File Scout certificate could not sign; using an ad-hoc signature instead.)"
+  fi
+  security lock-keychain "$SIGN_KC" 2>/dev/null
+fi
+if [ -z "$SIGNED" ]; then
+  codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
+  SIGNED="ad-hoc"
+fi
+echo "Signed: $SIGNED"
 codesign --force --sign - "$DIR/filescout-bench" >/dev/null 2>&1
 defaults write local.linework.filescout NSQuitAlwaysKeepsWindows -bool false 2>/dev/null
 xattr -dr com.apple.quarantine "$DIR" 2>/dev/null
