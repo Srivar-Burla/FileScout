@@ -4,6 +4,9 @@ import AppKit
 final class FileTable: NSTableView {
     var onOpen: (() -> Void)?
     var onUp: (() -> Void)?
+    var onDragExit: (() -> Void)?
+    override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragExit?() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { super.draggingEnded(sender); onDragExit?() }
     override func keyDown(with event: NSEvent) {
         let cmd = event.modifierFlags.contains(.command)
         switch event.keyCode {
@@ -36,7 +39,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     /// words where the eye already is. It replaces toasts.
     let caption = NSTextField(labelWithString: "")
     private var hoverRow = -1
-    let backButton = GhostButton(.back, "Back")
+    let backButton = HoldButton(.back, "Back (hold for history)")
     let forwardButton = GhostButton(.forward, "Forward")
     let upButton = GhostButton(.up, "Enclosing folder")
 
@@ -117,6 +120,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if self.table.selectedRow < 0 && self.table.numberOfRows > 0 { self.table.selectRowIndexes([0], byExtendingSelection: false) }
         }
         backButton.target = self; backButton.action = #selector(goBack)
+        backButton.onHold = { [weak self] in self?.openHistory(tracking: true) }
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
@@ -163,6 +167,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.target = self
         table.doubleAction = #selector(openSelection)
         table.onOpen = { [weak self] in self?.openSelection() }
+        table.registerForDraggedTypes([.fileURL])
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
+        table.draggingDestinationFeedbackStyle = .none
+        table.onDragExit = { [weak self] in self?.listSpring.cancel() }
+        sidebar.onDrop = { [weak self] urls, folder, op, done in self?.drop(urls, into: folder, operation: op, landed: done) ?? false }
+        sidebar.dropOperation = { [weak self] info, folder in self?.dropOperation(info, into: folder) ?? [] }
         table.onUp = { [weak self] in self?.goUp() }
         table.autosaveName = "FileScoutColumns"
         table.autosaveTableColumns = true
@@ -272,6 +283,65 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         forward.append(model.path)
         go(to: p, recordHistory: false)
     }
+    // MARK: back with memory: the history stack
+
+    private var historyStack: HistoryStack?
+
+    @objc func showBackHistory(_ sender: Any?) { openHistory(tracking: false) }
+
+    /// Opens the deck of earlier folders under the Back button. With `tracking`
+    /// the press that opened it is still down: follow it until release, and jump
+    /// to the card under the pointer. Without it, the keyboard drives the deck.
+    func openHistory(tracking: Bool) {
+        guard historyStack == nil, !back.isEmpty, let window = window, let content = window.contentView else { return }
+        let stack = HistoryStack(paths: back.reversed())
+        let b = backButton.convert(backButton.bounds, to: content)
+        let x = min(max(b.minX - 4, 8), content.bounds.width - stack.frame.width - 8)
+        stack.setFrameOrigin(NSPoint(x: x, y: b.minY - 6 - stack.frame.height))
+        content.addSubview(stack, positioned: .above, relativeTo: nil)
+        historyStack = stack
+        stack.appear()
+        flash("\(two(stack.count)) back · \(tracking ? "release on one" : "↑↓ return")")
+
+        if tracking {
+            var pickAtRelease: Int?
+            while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantFuture,
+                                           inMode: .eventTracking, dequeue: true) {
+                let over = stack.contains(windowPoint: e.locationInWindow)
+                if over { stack.point(at: stack.convert(e.locationInWindow, from: nil).y) }
+                if e.type == .leftMouseUp { pickAtRelease = over ? stack.pick : nil; break }
+            }
+            closeHistory(jumpTo: pickAtRelease)
+        } else {
+            stack.onPick = { [weak self] k in self?.closeHistory(jumpTo: k) }
+            stack.onCancel = { [weak self] in self?.closeHistory(jumpTo: nil) }
+            window.makeFirstResponder(stack)
+        }
+    }
+
+    private func closeHistory(jumpTo k: Int?) {
+        guard let stack = historyStack else { return }
+        historyStack = nil
+        stack.onCancel = nil; stack.onPick = nil
+        if window?.firstResponder === stack { window?.makeFirstResponder(table) }
+        stack.dismiss {}
+        guard let k = k else { caption.stringValue = ""; return }
+        jumpBack(k + 1)
+    }
+
+    /// Goes `n` folders back at once. The folders skipped over move onto the
+    /// Forward list in order, so Forward retraces them one by one.
+    private func jumpBack(_ n: Int) {
+        guard n >= 1, n <= back.count else { return }
+        let target = back[back.count - n]
+        let skipped = back[(back.count - n + 1)...]
+        forward.append(model.path)
+        forward.append(contentsOf: skipped.reversed())
+        back.removeLast(n)
+        go(to: target, recordHistory: false)
+        if n > 1 { flash("jumped \(n) back") }
+    }
+
     @objc func goForward() {
         guard let p = forward.popLast() else { return }
         back.append(model.path)
@@ -483,7 +553,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0
         case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
         case #selector(pasteMove(_:)): return !FileClipboard.fileURLs().isEmpty && !searching
-        case #selector(goBack): return !back.isEmpty
+        case #selector(goBack), #selector(showBackHistory(_:)): return !back.isEmpty
         case #selector(goForward): return !forward.isEmpty
         default: return true
         }
@@ -794,6 +864,105 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Theme.Space.s2),
             tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         return cell
+    }
+
+    // MARK: drag and drop
+
+    let listSpring = SpringLoader()
+
+    func tableView(_ tv: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard let (p, _) = path(ofRow: row) else { return nil }
+        return URL(fileURLWithPath: p) as NSURL
+    }
+
+    /// The folder a row opens into, or nil for files.
+    private func folderPath(ofRow row: Int) -> String? {
+        guard let (p, e) = path(ofRow: row) else { return nil }
+        if e.kind == .folder && !["app", "bundle", "pkg"].contains(e.fileExtension) { return p }
+        var isDir: ObjCBool = false
+        if e.kind == .link && FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue {
+            return (p as NSString).resolvingSymlinksInPath
+        }
+        return nil
+    }
+
+    static func draggedURLs(_ info: NSDraggingInfo) -> [URL] {
+        let opts: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: opts) as? [URL]) ?? []
+    }
+
+    /// Move on the same volume, copy across volumes or with Option held, like Finder.
+    /// Never into itself, and no move into the folder the items are already in.
+    func dropOperation(_ info: NSDraggingInfo, into folder: String) -> NSDragOperation {
+        let urls = MainWindowController.draggedURLs(info)
+        guard !urls.isEmpty else { return [] }
+        if urls.contains(where: { folder == $0.path || folder.hasPrefix($0.path + "/") }) { return [] }
+        let mask = info.draggingSourceOperationMask
+        let wantCopy = NSEvent.modifierFlags.contains(.option) || !FileClipboard.sameVolume(urls[0].path, folder)
+        let op: NSDragOperation
+        if wantCopy || !mask.contains(.move) {
+            op = mask.contains(.copy) ? .copy : []
+        } else {
+            if urls.allSatisfy({ ($0.path as NSString).deletingLastPathComponent == folder }) { return [] }
+            op = .move
+        }
+        if !op.isEmpty {
+            let what = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count)"
+            let place = (folder as NSString).lastPathComponent
+            flash(op == .copy ? "copy \(what) → \(place)" : "move \(what) → \(place) · ⌥ copies")
+        }
+        return op
+    }
+
+    func tableView(_ tv: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
+                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        if dropOperation == .on, let folder = folderPath(ofRow: row) {
+            let op = self.dropOperation(info, into: folder)
+            if !op.isEmpty {
+                listSpring.aim(folder, row: tv.rowView(atRow: row, makeIfNecessary: false) as? LineRowView) { [weak self] f in
+                    self?.go(to: f)
+                    self?.flash("opened \((f as NSString).lastPathComponent) · keep holding to go deeper")
+                }
+                return op
+            }
+        }
+        listSpring.cancel()
+        // Anywhere else drops into the folder on screen.
+        guard !searching, !model.path.isEmpty else { return [] }
+        tv.setDropRow(-1, dropOperation: .on)
+        return self.dropOperation(info, into: model.path)
+    }
+
+    func tableView(_ tv: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        let folder = row >= 0 ? folderPath(ofRow: row) : model.path
+        guard let target = folder else { listSpring.cancel(); return false }
+        let op = self.dropOperation(info, into: target)
+        guard !op.isEmpty else { listSpring.cancel(); return false }
+        return drop(MainWindowController.draggedURLs(info), into: target, operation: op) { [weak self] in
+            if row >= 0 { self?.listSpring.land() } else { self?.listSpring.cancel() }
+        }
+    }
+
+    /// Moves or copies dropped files, then reports in the caption.
+    @discardableResult
+    func drop(_ urls: [URL], into folder: String, operation op: NSDragOperation, landed: @escaping () -> Void) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let move = op == .move
+        FileClipboard.transfer(urls, into: folder, move: move) { [weak self] r in
+            guard let self = self else { return }
+            landed()
+            if let f = r.failed.first { self.flash("couldn't \(move ? "move" : "copy") \(f.0): \(f.1)"); return }
+            let place = (folder as NSString).lastPathComponent
+            let what = r.done.count == 1 ? (r.done[0] as NSString).lastPathComponent : "\(r.done.count)"
+            self.flash("\(move ? "moved" : "copied") \(what) → \(place)")
+            if self.model.path == folder { self.glow(Set(r.done.map { ($0 as NSString).lastPathComponent })) }
+        }
+        return true
+    }
+
+    func tableView(_ tv: NSTableView, draggingSession session: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) {
+        listSpring.cancel()
     }
 
     func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }

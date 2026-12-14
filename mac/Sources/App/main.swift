@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.2.2"
+let appVersion = "0.3"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         menu("Go", [
             item("Back", #selector(MainWindowController.goBack), "["),
+            item("Back history…", #selector(MainWindowController.showBackHistory(_:)), "[", [.command, .option]),
             item("Forward", #selector(MainWindowController.goForward), "]"),
             item("Enclosing folder", #selector(MainWindowController.goUp), up),
             item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),

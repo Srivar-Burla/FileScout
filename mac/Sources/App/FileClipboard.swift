@@ -55,6 +55,15 @@ enum FileClipboard {
         let urls = fileURLs()
         guard !urls.isEmpty else { done(Result(), false); return }
         let move = forceMove || (hasPendingCut && urls.allSatisfy { cutPaths.contains($0.path) })
+        transfer(urls, into: folder, move: move) { r in
+            if move { cutPaths = []; NSPasteboard.general.clearContents() }
+            done(r, move)
+        }
+    }
+
+    /// Copies or moves `urls` into `folder` off the main thread (paste and drop
+    /// share it). `done` gets the new paths on the main thread.
+    static func transfer(_ urls: [URL], into folder: String, move: Bool, done: @escaping (Result) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var r = Result()
             let fm = FileManager.default
@@ -73,11 +82,17 @@ enum FileClipboard {
                     r.failed.append((src.lastPathComponent, (error as NSError).localizedDescription))
                 }
             }
-            DispatchQueue.main.async {
-                if move { cutPaths = []; NSPasteboard.general.clearContents() }
-                done(r, move)
-            }
+            DispatchQueue.main.async { done(r) }
         }
+    }
+
+    /// Whether two paths are on the same volume (a drop there moves, elsewhere copies).
+    static func sameVolume(_ a: String, _ b: String) -> Bool {
+        func vol(_ p: String) -> NSObject? {
+            (try? URL(fileURLWithPath: p).resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
+        }
+        guard let x = vol(a), let y = vol(b) else { return false }
+        return x.isEqual(y)
     }
 
     /// "name.ext" if free, else "name copy.ext", "name copy 2.ext", ...

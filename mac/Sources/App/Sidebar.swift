@@ -1,5 +1,11 @@
 import AppKit
 
+/// The tree's outline view, which reports when a drag leaves it.
+final class DropOutline: NSOutlineView {
+    var onDragExit: (() -> Void)?
+    override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragExit?() }
+}
+
 final class Node {
     let path: String
     let name: String
@@ -14,7 +20,11 @@ final class Node {
 /// The folder tree on the left. Children are read (folders only) the first time a
 /// node is expanded, on a background queue.
 final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
-    let outline = NSOutlineView()
+    let outline = DropOutline()
+    /// Set by the window: what a drop on `folder` would do, and doing it.
+    var dropOperation: ((NSDraggingInfo, String) -> NSDragOperation)?
+    var onDrop: (([URL], String, NSDragOperation, @escaping () -> Void) -> Bool)?
+    private let spring = SpringLoader()
     let scroll = NSScrollView()
     var onSelect: ((String) -> Void)?
     private var groups: [Node] = []
@@ -46,6 +56,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         outline.focusRingType = .none
         outline.target = self
         outline.action = #selector(clicked)
+        outline.registerForDraggedTypes([.fileURL])
+        outline.draggingDestinationFeedbackStyle = .none
+        outline.onDragExit = { [weak self] in self?.endDrag() }
         plate.isHidden = true
         plate.wantsLayer = true
         plate.layer?.zPosition = -1
@@ -232,6 +245,44 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
                 return
             }
         }
+    }
+
+    // MARK: dropping onto folders in the tree
+
+    /// While a file is held over the tree, the lids near it lift as they do for
+    /// the pointer, the folder under it gets a dashed ring, and resting there for
+    /// 800 ms springs it open.
+    func outlineView(_ ov: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
+                     proposedChildIndex index: Int) -> NSDragOperation {
+        guard let n = item as? Node, !n.isGroup, let op = dropOperation?(info, n.path), !op.isEmpty else {
+            endDrag(); return []
+        }
+        if index != NSOutlineViewDropOnItemIndex { ov.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex) }
+        let row = ov.row(forItem: n)
+        if row != hoverRow { hoverRow = row; liftLids() }
+        spring.aim(n.path, row: ov.rowView(atRow: row, makeIfNecessary: false) as? LineRowView) { [weak self] _ in
+            guard let self = self else { return }
+            self.walkGeneration &+= 1
+            self.open(n, gen: self.walkGeneration)
+        }
+        return op
+    }
+
+    func outlineView(_ ov: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        guard let n = item as? Node, !n.isGroup, let op = dropOperation?(info, n.path), !op.isEmpty else { endDrag(); return false }
+        let urls = MainWindowController.draggedURLs(info)
+        let ok = onDrop?(urls, n.path, op) { [weak self] in
+            self?.spring.land()
+            self?.hoverRow = -1
+            self?.liftLids()
+        } ?? false
+        if !ok { endDrag() }
+        return ok
+    }
+
+    private func endDrag() {
+        spring.cancel()
+        if hoverRow != -1 { hoverRow = -1; liftLids() }
     }
 
     // MARK: data source

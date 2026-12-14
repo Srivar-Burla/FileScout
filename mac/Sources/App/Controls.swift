@@ -54,7 +54,7 @@ func drawFocusRing(_ rect: NSRect, radius: CGFloat) {
 
 /// Linework ghost button (icon only): transparent, `surface-hover` on hover,
 /// ink-muted icon that turns ink on hover, ink-faint when disabled.
-final class GhostButton: NSButton {
+class GhostButton: NSButton {
     private var hovering = false { didSet { needsDisplay = true } }
     var icon: LineIcon { didSet { needsDisplay = true } }
 
@@ -259,6 +259,106 @@ final class LineRowView: NSTableRowView {
         var out = c.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance { out = c.cgColor }
         return out
+    }
+
+    // MARK: drop target: a dashed ring, a spring ring, and a landing
+
+    /// While a dragged file is over this folder: a dashed ink ring.
+    var dropTarget = false { didSet { if dropTarget != oldValue { updateDropRing() } } }
+    private var dropRing: CAShapeLayer?
+    private var springRing: CALayer?
+
+    private func ringPath() -> CGPath {
+        let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0).insetBy(dx: 0.5, dy: 0.5)
+        return CGPath(roundedRect: r, cornerWidth: Theme.Radius.sm, cornerHeight: Theme.Radius.sm, transform: nil)
+    }
+
+    private func updateDropRing() {
+        wantsLayer = true
+        if dropTarget {
+            let l = CAShapeLayer()
+            l.path = ringPath()
+            l.fillColor = nil
+            l.strokeColor = resolved(Theme.ink)
+            l.lineWidth = 1
+            l.lineDashPattern = [3, 3]
+            layer?.addSublayer(l)
+            dropRing = l
+        } else {
+            dropRing?.removeFromSuperlayer(); dropRing = nil
+        }
+    }
+
+    /// Resting on a folder springs it open: a small ring at the row's end fills
+    /// over `duration`.
+    func startSpring(_ duration: Double) {
+        stopSpring()
+        wantsLayer = true
+        guard let host = layer else { return }
+        let box = CALayer()
+        let d: CGFloat = 12
+        box.frame = CGRect(x: bounds.maxX - inset - 14 - d, y: bounds.midY - d / 2, width: d, height: d)
+        let circle = CGPath(ellipseIn: CGRect(x: 0.5, y: 0.5, width: d - 1, height: d - 1), transform: nil)
+        let track = CAShapeLayer()
+        track.path = circle; track.fillColor = nil; track.lineWidth = 1
+        track.strokeColor = resolved(Theme.figSoft)
+        let fill = CAShapeLayer()
+        fill.path = circle; fill.fillColor = nil; fill.lineWidth = 1.25
+        fill.strokeColor = resolved(Theme.ink)
+        fill.strokeEnd = 1
+        box.addSublayer(track); box.addSublayer(fill)
+        host.addSublayer(box)
+        springRing = box
+        let grow = CABasicAnimation(keyPath: "strokeEnd")
+        grow.fromValue = 0; grow.toValue = 1
+        grow.duration = duration
+        grow.timingFunction = CAMediaTimingFunction(name: .linear)
+        fill.add(grow, forKey: "spring")
+    }
+
+    func stopSpring() { springRing?.removeFromSuperlayer(); springRing = nil }
+
+    /// The drop landed here: the dashed ring is drawn over solid, travelling
+    /// round the row, then fades with an afterglow.
+    func land() {
+        stopSpring()
+        wantsLayer = true
+        guard let host = layer else { return }
+        let dashed = dropRing
+        dropRing = nil
+        dropTarget = false
+        let solid = CAShapeLayer()
+        solid.path = ringPath(); solid.fillColor = nil; solid.lineWidth = 1
+        solid.strokeColor = resolved(Theme.ink)
+        host.addSublayer(solid)
+        glow(delay: 0.15)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { dashed?.removeFromSuperlayer(); solid.removeFromSuperlayer() }
+            return
+        }
+        let draw = CABasicAnimation(keyPath: "strokeEnd")
+        draw.fromValue = 0; draw.toValue = 1
+        draw.duration = 0.45
+        draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1; fade.toValue = 0
+        fade.beginTime = CACurrentMediaTime() + 0.6
+        fade.duration = 0.6
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { dashed?.removeFromSuperlayer(); solid.removeFromSuperlayer() }
+        solid.add(draw, forKey: "draw")
+        solid.add(fade, forKey: "fade")
+        dashed?.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        dropTarget = false
+        stopSpring()
+        peek = false
     }
 
     /// Copy feedback: a hairline runs along the bottom of the row from `x`, then fades.
@@ -476,5 +576,46 @@ final class SpeedBars: NSView {
             (i == values.count - 1 ? Theme.focus : Theme.fig).setFill()
             NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: 3, height: h), xRadius: 1, yRadius: 1).fill()
         }
+    }
+}
+
+/// Spring-loading for drags: aim it at a folder each time the drag moves; after
+/// 800 ms on the same folder it fires once. A ring on the row shows the wait.
+final class SpringLoader {
+    static let delay: TimeInterval = 0.8
+    private var timer: Timer?
+    private var key: String?
+    private weak var row: LineRowView?
+
+    func aim(_ path: String?, row: LineRowView?, fire: @escaping (String) -> Void) {
+        guard path != key else { return }
+        cancel()
+        key = path
+        guard let path = path else { return }
+        self.row = row
+        row?.dropTarget = true
+        row?.startSpring(SpringLoader.delay)
+        timer = Timer.scheduledTimer(withTimeInterval: SpringLoader.delay, repeats: false) { [weak self] _ in
+            self?.row?.stopSpring()
+            self?.row?.dropTarget = false
+            self?.row = nil
+            fire(path)     // `key` stays, so the same folder doesn't fire again
+        }
+    }
+
+    /// Ends the wait. Returns the row that was aimed at, for a landing.
+    @discardableResult func cancel() -> LineRowView? {
+        timer?.invalidate(); timer = nil
+        let r = row
+        row?.stopSpring(); row?.dropTarget = false
+        row = nil; key = nil
+        return r
+    }
+
+    /// The drop landed: plays the landing on the aimed row (if it is still the target).
+    func land() {
+        timer?.invalidate(); timer = nil
+        row?.land()
+        row = nil; key = nil
     }
 }
