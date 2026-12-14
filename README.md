@@ -1,7 +1,7 @@
 # File Scout
 
 A fast Mac file explorer and everyday Finder alternative: a folder tree, a Home page with
-Quick access, recent files, favourites and drives (iCloud Drive and Google Drive included),
+Quick access, recent files, favorites and drives (iCloud Drive and Google Drive included),
 and a list that stays quick in very large folders and when searching. Open source (MIT),
 no paid services.
 
