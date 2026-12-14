@@ -1,0 +1,495 @@
+import AppKit
+
+/// Table that opens the selection on Return and goes up a level on Command-Up.
+final class FileTable: NSTableView {
+    var onOpen: (() -> Void)?
+    var onUp: (() -> Void)?
+    override func keyDown(with event: NSEvent) {
+        let cmd = event.modifierFlags.contains(.command)
+        switch event.keyCode {
+        case 36, 76: onOpen?()                                   // Return, Enter
+        case 125 where cmd: onOpen?()                            // Cmd-Down
+        case 126 where cmd: onUp?()                              // Cmd-Up
+        case 51 where !cmd: onUp?()                              // Backspace goes up, like Explorer
+        default: super.keyDown(with: event)
+        }
+    }
+}
+
+final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    let model = FolderModel()
+    let sidebar = Sidebar()
+    let table = FileTable()
+    let tableScroll = NSScrollView()
+    let searchField = NSSearchField()
+    let pathLabel = NSTextField(labelWithString: "")
+    let statusLeft = NSTextField(labelWithString: "")
+    let statusRight = NSTextField(labelWithString: "")
+    let backButton = MainWindowController.iconButton("chevron.left", "Back")
+    let forwardButton = MainWindowController.iconButton("chevron.right", "Forward")
+    let upButton = MainWindowController.iconButton("arrow.up", "Enclosing folder")
+
+    var index: NameIndex?
+    var measure = false
+    private var back: [String] = []
+    private var forward: [String] = []
+    private var search: Search?
+    private var hits: [Search.Hit] = []
+    private var searching: Bool { search != nil }
+    private var searchTimer: Timer?
+    private var firstRowsMs: Double?
+    private var navStarted: UInt64 = 0
+
+    private static let dateFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f
+    }()
+    private static let sizeFmt: ByteCountFormatter = { let f = ByteCountFormatter(); f.countStyle = .file; return f }()
+    private static let numFmt: NumberFormatter = { let f = NumberFormatter(); f.numberStyle = .decimal; return f }()
+
+    static func iconButton(_ symbol: String, _ tip: String) -> NSButton {
+        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
+        let b = NSButton(image: img, target: nil, action: nil)
+        b.isBordered = false
+        b.bezelStyle = .regularSquare
+        b.contentTintColor = Theme.inkMuted
+        b.toolTip = tip
+        b.setAccessibilityLabel(tip)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        return b
+    }
+
+    init() {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        win.titlebarAppearsTransparent = true
+        win.titleVisibility = .hidden
+        win.minSize = NSSize(width: 640, height: 360)
+        win.backgroundColor = Theme.bg
+        win.setFrameAutosaveName("TreelineMain")
+        if win.frame.origin == .zero { win.center() }
+        super.init(window: win)
+        win.delegate = self
+        buildUI()
+        model.onUpdate = { [weak self] u in self?.modelUpdated(u) }
+        sidebar.onSelect = { [weak self] p in self?.go(to: p) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: layout
+
+    private func buildUI() {
+        guard let content = window?.contentView else { return }
+
+        let top = FillView(Theme.bg); top.bottomLine = true
+        let status = FillView(Theme.bg); status.topLine = true
+        let side = FillView(Theme.sunken); side.rightLine = true
+        for v in [top, status, side, tableScroll] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(v)
+        }
+
+        // Top bar: [traffic lights] < > ↑  path ............ [search]
+        let name = NSTextField(labelWithString: "Treeline")
+        name.font = Theme.sans(15, medium: true); name.textColor = Theme.ink
+        pathLabel.font = Theme.body; pathLabel.textColor = Theme.inkMuted
+        pathLabel.lineBreakMode = .byTruncatingHead
+        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        searchField.placeholderString = "Search this folder"
+        searchField.font = Theme.body
+        searchField.delegate = self
+        searchField.sendsSearchStringImmediately = true
+        searchField.target = self
+        searchField.action = #selector(searchChanged)
+        backButton.target = self; backButton.action = #selector(goBack)
+        forwardButton.target = self; forwardButton.action = #selector(goForward)
+        upButton.target = self; upButton.action = #selector(goUp)
+
+        let bar = NSStackView(views: [name, backButton, forwardButton, upButton, pathLabel, NSView(), searchField])
+        bar.orientation = .horizontal
+        bar.spacing = 4
+        bar.setCustomSpacing(16, after: name)
+        bar.setCustomSpacing(12, after: upButton)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        top.addSubview(bar)
+
+        // Sidebar
+        sidebar.scroll.translatesAutoresizingMaskIntoConstraints = false
+        side.addSubview(sidebar.scroll)
+
+        // Status bar
+        statusLeft.font = Theme.caption; statusLeft.textColor = Theme.inkMuted
+        statusRight.font = Theme.mono(11); statusRight.textColor = Theme.inkFaint
+        statusRight.alignment = .right
+        let sbar = NSStackView(views: [statusLeft, NSView(), statusRight])
+        sbar.translatesAutoresizingMaskIntoConstraints = false
+        status.addSubview(sbar)
+
+        // File list
+        table.style = .fullWidth
+        table.rowHeight = 24
+        table.intercellSpacing = NSSize(width: 0, height: 0)
+        table.usesAutomaticRowHeights = false
+        table.allowsMultipleSelection = true
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = Theme.bg
+        table.gridStyleMask = []
+        table.focusRingType = .none
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(openSelection)
+        table.onOpen = { [weak self] in self?.openSelection() }
+        table.onUp = { [weak self] in self?.goUp() }
+        table.autosaveName = "TreelineColumns"
+        table.autosaveTableColumns = true
+        addColumn("name", "Name", 380, sort: .name)
+        addColumn("folder", "Folder", 260, sort: nil)
+        addColumn("modified", "Date modified", 170, sort: .modified)
+        addColumn("size", "Size", 90, sort: .size)
+        addColumn("kind", "Kind", 150, sort: .kind)
+        table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
+        table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+        tableScroll.documentView = table
+        tableScroll.hasVerticalScroller = true
+        tableScroll.hasHorizontalScroller = false
+        tableScroll.autohidesScrollers = true
+        tableScroll.drawsBackground = true
+        tableScroll.backgroundColor = Theme.bg
+
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: content.topAnchor),
+            top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            top.heightAnchor.constraint(equalToConstant: 48),
+            bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 84),
+            bar.trailingAnchor.constraint(equalTo: top.trailingAnchor, constant: -12),
+            bar.centerYAnchor.constraint(equalTo: top.centerYAnchor),
+            searchField.widthAnchor.constraint(equalToConstant: 240),
+
+            status.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            status.heightAnchor.constraint(equalToConstant: 26),
+            sbar.leadingAnchor.constraint(equalTo: status.leadingAnchor, constant: 12),
+            sbar.trailingAnchor.constraint(equalTo: status.trailingAnchor, constant: -12),
+            sbar.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+
+            side.topAnchor.constraint(equalTo: top.bottomAnchor),
+            side.bottomAnchor.constraint(equalTo: status.topAnchor),
+            side.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            side.widthAnchor.constraint(equalToConstant: 230),
+            sidebar.scroll.topAnchor.constraint(equalTo: side.topAnchor, constant: 4),
+            sidebar.scroll.bottomAnchor.constraint(equalTo: side.bottomAnchor),
+            sidebar.scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
+            sidebar.scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -1),
+
+            tableScroll.topAnchor.constraint(equalTo: top.bottomAnchor),
+            tableScroll.bottomAnchor.constraint(equalTo: status.topAnchor),
+            tableScroll.leadingAnchor.constraint(equalTo: side.trailingAnchor),
+            tableScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+    }
+
+    private func addColumn(_ id: String, _ title: String, _ width: CGFloat, sort: SortField?) {
+        let c = NSTableColumn(identifier: .init(id))
+        c.title = title
+        c.width = width
+        c.minWidth = 60
+        c.headerCell.font = Theme.caption
+        if let s = sort { c.sortDescriptorPrototype = NSSortDescriptor(key: s.rawValue, ascending: true) }
+        table.addTableColumn(c)
+    }
+
+    // MARK: navigation
+
+    func go(to path: String, recordHistory: Bool = true) {
+        let p = (path as NSString).standardizingPath
+        if p == model.path && !searching { return }
+        if recordHistory && !model.path.isEmpty { back.append(model.path); forward.removeAll() }
+        endSearch(clearField: true)
+        navStarted = DispatchTime.now().uptimeNanoseconds
+        firstRowsMs = nil
+        model.open(p)
+        table.reloadData()
+        table.scrollRowToVisible(0)
+        let home = NSHomeDirectory()
+        pathLabel.stringValue = p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
+        window?.title = (p as NSString).lastPathComponent
+        searchField.placeholderString = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
+        statusLeft.stringValue = "Reading…"
+        statusRight.stringValue = ""
+        updateButtons()
+        sidebar.reveal(p)
+    }
+
+    private func updateButtons() {
+        backButton.isEnabled = !back.isEmpty
+        forwardButton.isEnabled = !forward.isEmpty
+        upButton.isEnabled = model.path != "/"
+    }
+
+    @objc func goBack() {
+        guard let p = back.popLast() else { return }
+        forward.append(model.path)
+        go(to: p, recordHistory: false)
+    }
+    @objc func goForward() {
+        guard let p = forward.popLast() else { return }
+        back.append(model.path)
+        go(to: p, recordHistory: false)
+    }
+    @objc func goUp() {
+        if searching { endSearch(clearField: true); return }
+        guard model.path != "/" else { return }
+        let child = model.path
+        go(to: (model.path as NSString).deletingLastPathComponent)
+        selectWhenLoaded = (child as NSString).lastPathComponent
+    }
+    @objc func goHome() { go(to: NSHomeDirectory()) }
+    @objc func reload() { model.reload() }
+    @objc func toggleHidden(_ sender: NSMenuItem) {
+        model.showHidden.toggle()
+        sender.state = model.showHidden ? .on : .off
+    }
+    @objc func focusSearch() { window?.makeFirstResponder(searchField) }
+
+    private var selectWhenLoaded: String?
+
+    private func path(ofRow row: Int) -> (String, Entry)? {
+        if searching {
+            guard row >= 0 && row < hits.count else { return nil }
+            return (hits[row].path, hits[row].entry)
+        }
+        guard row >= 0 && row < model.entries.count else { return nil }
+        let e = model.entries[row]
+        return ((model.path as NSString).appendingPathComponent(e.name), e)
+    }
+
+    @objc func openSelection() {
+        let rows = table.clickedRow >= 0 && !table.selectedRowIndexes.contains(table.clickedRow)
+            ? IndexSet(integer: table.clickedRow) : table.selectedRowIndexes
+        var files: [URL] = []
+        for r in rows {
+            guard let hit = path(ofRow: r) else { continue }
+            let (p, e) = hit
+            var isDir: ObjCBool = false
+            let opensAsFolder = e.kind == .folder && !["app", "bundle", "pkg"].contains(e.fileExtension)
+            let linkToFolder = e.kind == .link && FileManager.default.fileExists(atPath: p, isDirectory: &isDir) && isDir.boolValue
+            if (opensAsFolder || linkToFolder) && rows.count == 1 {
+                go(to: linkToFolder ? (p as NSString).resolvingSymlinksInPath : p)
+                return
+            }
+            files.append(URL(fileURLWithPath: p))
+        }
+        for f in files { NSWorkspace.shared.open(f) }
+    }
+
+    // MARK: model updates
+
+    private func modelUpdated(_ u: FolderModel.Update) {
+        guard !searching else {
+            if case .finished = u { /* folder finished in background while searching */ }
+            return
+        }
+        switch u {
+        case .firstRows:
+            table.reloadData()
+            // Measure until the rows are actually drawn, not just handed to the table.
+            table.displayIfNeeded()
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - navStarted) / 1e6
+            firstRowsMs = ms
+            statusLeft.stringValue = "Reading… " + count(model.entries.count)
+            statusRight.stringValue = String(format: "first rows %.0f ms", ms)
+            if measure { print(String(format: "first-rows-drawn-ms=%.1f rows=%d", ms, model.entries.count)); fflush(stdout) }
+        case .progress:
+            table.noteNumberOfRowsChanged()
+            statusLeft.stringValue = "Reading… " + count(model.entries.count)
+        case .finished(let ms, let n):
+            table.reloadData()
+            statusLeft.stringValue = count(n)
+            statusRight.stringValue = String(format: "first rows %.0f ms · all %.0f ms", firstRowsMs ?? ms, ms)
+            if let name = selectWhenLoaded, let i = model.entries.firstIndex(where: { $0.name == name }) {
+                table.selectRowIndexes([i], byExtendingSelection: false)
+                table.scrollRowToVisible(i)
+            }
+            selectWhenLoaded = nil
+            if measure {
+                print(String(format: "all-rows-ms=%.1f count=%d", ms, n)); fflush(stdout)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            }
+        case .changed:
+            let sel = Set(table.selectedRowIndexes.compactMap { $0 < model.entries.count ? model.entries[$0].name : nil })
+            table.reloadData()
+            if !sel.isEmpty {
+                let rows = IndexSet(model.entries.indices.filter { sel.contains(model.entries[$0].name) })
+                table.selectRowIndexes(rows, byExtendingSelection: false)
+            }
+            statusLeft.stringValue = count(model.entries.count)
+        case .failed(let msg):
+            table.reloadData()
+            statusLeft.stringValue = msg
+            if measure { print("error=\(msg)"); NSApp.terminate(nil) }
+        }
+    }
+
+    private func count(_ n: Int) -> String {
+        (MainWindowController.numFmt.string(from: NSNumber(value: n)) ?? "\(n)") + (n == 1 ? " item" : " items")
+    }
+
+    // MARK: search
+
+    @objc func searchChanged() {
+        searchTimer?.invalidate()
+        let text = searchField.stringValue
+        if text.trimmingCharacters(in: .whitespaces).isEmpty { endSearch(clearField: false); return }
+        // Wait for a short pause in typing; every new letter cancels the last search.
+        searchTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in
+            self?.runSearch(text)
+        }
+    }
+
+    private func runSearch(_ text: String) {
+        search?.cancel()
+        hits = []
+        let s = Search(query: text, scope: model.path, index: index)
+        search = s
+        table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = false
+        table.reloadData()
+        statusLeft.stringValue = "Searching…"
+        statusRight.stringValue = ""
+        var firstMs: Double?
+        let started = DispatchTime.now().uptimeNanoseconds
+        s.onHits = { [weak self, weak s] new in
+            guard let self = self, let s = s, self.search === s else { return }
+            if firstMs == nil { firstMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6 }
+            let order = self.model.order
+            self.hits.append(contentsOf: new)
+            self.hits.sort { order.less($0.entry, $1.entry) }
+            self.table.reloadData()
+            self.statusLeft.stringValue = "Searching… " + self.count(self.hits.count)
+            self.statusRight.stringValue = String(format: "first result %.0f ms", firstMs!)
+        }
+        s.onDone = { [weak self, weak s] ms in
+            guard let self = self, let s = s, self.search === s else { return }
+            self.statusLeft.stringValue = self.hits.isEmpty ? "No matches in this folder" : self.count(self.hits.count) + " found"
+            self.statusRight.stringValue = firstMs == nil ? String(format: "done %.0f ms", ms)
+                : String(format: "first result %.0f ms · done %.0f ms", firstMs!, ms)
+            self.offerIndex()
+        }
+        s.start()
+    }
+
+    /// Spotlight skips some places; build the filename index for this folder the
+    /// first time someone searches it, so later searches include those places.
+    private func offerIndex() {
+        guard let index = index, model.path != "/", index.root(covering: model.path) == nil,
+              !index.building.contains(model.path) else { return }
+        let root = model.path
+        index.buildInBackground(root: root) { [weak self] n in
+            guard let self = self, self.searching, self.model.path == root else { return }
+            self.statusRight.stringValue += " · indexed \(self.count(n))"
+        }
+    }
+
+    private func endSearch(clearField: Bool) {
+        searchTimer?.invalidate()
+        guard search != nil || clearField else { return }
+        search?.cancel()
+        search = nil
+        hits = []
+        if clearField { searchField.stringValue = "" }
+        table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
+        table.reloadData()
+        statusLeft.stringValue = model.isLoading ? "Reading…" : count(model.entries.count)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        if sel == #selector(NSResponder.cancelOperation(_:)) {
+            endSearch(clearField: true); window?.makeFirstResponder(table); return true
+        }
+        if sel == #selector(NSResponder.moveDown(_:)) || sel == #selector(NSResponder.insertNewline(_:)) {
+            window?.makeFirstResponder(table)
+            if table.selectedRow < 0 && table.numberOfRows > 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
+            return true
+        }
+        return false
+    }
+
+    // MARK: table
+
+    func numberOfRows(in tableView: NSTableView) -> Int { searching ? hits.count : model.entries.count }
+
+    func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
+        guard let d = tv.sortDescriptors.first, let f = SortField(rawValue: d.key ?? "") else { return }
+        let order = SortOrder(field: f, ascending: d.ascending)
+        model.setOrder(order)                       // sorts off the main thread
+        if searching {
+            hits.sort { order.less($0.entry, $1.entry) }
+            table.reloadData()
+        }
+    }
+
+    func tableView(_ tv: NSTableView, viewFor col: NSTableColumn?, row: Int) -> NSView? {
+        guard let col = col, let hit = path(ofRow: row) else { return nil }
+        let (p, e) = hit
+        let id = col.identifier
+        let cell = (tv.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? makeCell(id)
+        switch id.rawValue {
+        case "name":
+            cell.textField?.stringValue = e.name
+            cell.textField?.textColor = e.hidden ? Theme.inkMuted : Theme.ink
+            cell.imageView?.image = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)
+        case "folder":
+            let parent = (p as NSString).deletingLastPathComponent
+            let rel = parent.hasPrefix(model.path) ? String(parent.dropFirst(model.path.count)) : parent
+            cell.textField?.stringValue = rel.isEmpty ? "." : (rel.hasPrefix("/") ? String(rel.dropFirst()) : rel)
+        case "modified":
+            cell.textField?.stringValue = MainWindowController.dateFmt.string(from: Date(timeIntervalSince1970: e.modified))
+        case "size":
+            cell.textField?.stringValue = e.size < 0 ? "--" : MainWindowController.sizeFmt.string(fromByteCount: e.size)
+        default:
+            cell.textField?.stringValue = Icons.kindName(for: e)
+        }
+        return cell
+    }
+
+    private func makeCell(_ id: NSUserInterfaceItemIdentifier) -> NSTableCellView {
+        let cell = NSTableCellView()
+        cell.identifier = id
+        let tf = NSTextField(labelWithString: "")
+        tf.lineBreakMode = .byTruncatingMiddle
+        tf.translatesAutoresizingMaskIntoConstraints = false
+        tf.cell?.truncatesLastVisibleLine = true
+        cell.addSubview(tf)
+        cell.textField = tf
+        switch id.rawValue {
+        case "name":
+            tf.font = Theme.body; tf.textColor = Theme.ink
+            let iv = NSImageView()
+            iv.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(iv)
+            cell.imageView = iv
+            NSLayoutConstraint.activate([
+                iv.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 12),
+                iv.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                iv.widthAnchor.constraint(equalToConstant: 16), iv.heightAnchor.constraint(equalToConstant: 16),
+                tf.leadingAnchor.constraint(equalTo: iv.trailingAnchor, constant: 8)])
+        case "size":
+            tf.font = Theme.mono(12); tf.textColor = Theme.inkMuted; tf.alignment = .right
+            tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4).isActive = true
+        default:
+            tf.font = Theme.body; tf.textColor = Theme.inkMuted
+            tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 12).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+            tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+        return cell
+    }
+
+    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+}

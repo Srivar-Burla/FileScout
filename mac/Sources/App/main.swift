@@ -1,0 +1,90 @@
+import AppKit
+
+let appVersion = "0.1"
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var main: MainWindowController!
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        buildMenu()
+        let args = CommandLine.arguments
+        main = MainWindowController()
+        let support = (NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first ?? NSHomeDirectory())
+        main.index = try? NameIndex(file: support + "/Treeline/names.sqlite")
+        main.index?.watchAll()
+
+        var start = NSHomeDirectory()
+        if let i = args.firstIndex(of: "--measure"), i + 1 < args.count {
+            main.measure = true
+            start = args[i + 1]
+        } else if args.count > 1, !args[1].hasPrefix("-"), FileManager.default.fileExists(atPath: args[1]) {
+            start = args[1]
+        }
+        main.showWindow(nil)
+        main.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        main.go(to: start)
+        main.window?.makeFirstResponder(main.table)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+
+    private func buildMenu() {
+        let bar = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let m = NSMenu(title: title)
+            items.forEach(m.addItem)
+            top.submenu = m
+            bar.addItem(top)
+        }
+        func item(_ t: String, _ a: Selector?, _ k: String, _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: a, keyEquivalent: k)
+            i.keyEquivalentModifierMask = mods
+            return i
+        }
+        let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        menu("Treeline", [
+            item("About Treeline", #selector(about), ""),
+            .separator(),
+            item("Hide Treeline", #selector(NSApplication.hide(_:)), "h"),
+            item("Quit Treeline", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        menu("File", [
+            item("Open", #selector(MainWindowController.openSelection), down),
+            item("Find", #selector(MainWindowController.focusSearch), "f"),
+            .separator(),
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        menu("Edit", [
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        menu("View", [
+            item("Show Hidden Files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
+            item("Reload", #selector(MainWindowController.reload), "r"),
+        ])
+        menu("Go", [
+            item("Back", #selector(MainWindowController.goBack), "["),
+            item("Forward", #selector(MainWindowController.goForward), "]"),
+            item("Enclosing Folder", #selector(MainWindowController.goUp), up),
+            item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),
+        ])
+        NSApp.mainMenu = bar
+    }
+
+    @objc func about() {
+        let a = NSAlert()
+        a.messageText = "Treeline \(appVersion)"
+        a.informativeText = "A fast, single-pane file browser. Open source, MIT licence."
+        a.runModal()
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()
