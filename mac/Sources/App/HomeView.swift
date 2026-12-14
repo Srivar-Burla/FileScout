@@ -622,7 +622,7 @@ fileprivate final class TipCard: NSView {
         Theme.line.setStroke(); card.lineWidth = 1; card.stroke()
         let textW = max(0, guide.frame.minX - 32)
         let s = NSMutableAttributedString(string: "New here? ", attributes: [.font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink])
-        s.append(NSAttributedString(string: "Paste a path to go there, hold Back for history, drag files onto folders, ⌘D to star. Sounds and haptics are in the View menu.",
+        s.append(NSAttributedString(string: "Paste a path to go there, hold Back for history, drag files onto folders, ⌘D to star. Sounds and haptics: the sliders button at the top.",
                                     attributes: [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted]))
         let r = NSRect(x: 16, y: 9, width: textW, height: bounds.height - 16)
         s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

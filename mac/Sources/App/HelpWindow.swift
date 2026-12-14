@@ -106,7 +106,7 @@ final class HelpWindow: NSWindowController {
         line("", "iCloud Drive and drives from apps like Google Drive, OneDrive, Dropbox and Box show up by themselves, under Cloud in the tree and on Home, once their Mac app is installed and signed in. No account or setup is needed in File Scout.")
 
         heading("Sounds and haptics")
-        line("Turn them on or off in the View menu:", "View › Sounds and View › Haptics. Haptics start on and sounds start off.")
+        line("Turn them on or off", "with the settings button (two sliders) in the top bar, next to Copy path, or in the Mac menu bar at the top of the screen: View › Sounds and View › Haptics. Haptics start on and sounds start off.")
         line("Haptics", "need a Force Touch trackpad, with \u{201C}Force Click and haptic feedback\u{201D} on in System Settings › Trackpad. You feel them while your finger is on the trackpad: holding Back, picking a folder from the history stack, dragging onto a folder, and dropping.")
         line("Sounds", "are short and quiet: a drop, a folder springing open, copy and paste, a jump back, and a low tone when something can't be done. They also follow System Settings › Sound › \u{201C}Play user interface sound effects\u{201D}.")
 
@@ -126,4 +126,67 @@ final class HelpWindow: NSWindowController {
         ])
         return out
     }
+}
+
+/// The top bar's settings button opens this: switches for sounds and haptics
+/// (the same as View › Sounds and View › Haptics) and the way to the guide.
+final class SettingsPanel: NSViewController {
+    private let sounds = NSSwitch(), haptics = NSSwitch()
+
+    override func loadView() {
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 196))
+        func label(_ t: String, _ sub: String) -> NSStackView {
+            let a = NSTextField(labelWithString: t); a.font = Theme.sans(13, medium: true); a.textColor = Theme.ink
+            let b = NSTextField(wrappingLabelWithString: sub); b.font = Theme.sans(12); b.textColor = Theme.inkMuted
+            b.preferredMaxLayoutWidth = 200
+            let s = NSStackView(views: [a, b]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 2
+            return s
+        }
+        func row(_ l: NSStackView, _ sw: NSSwitch) -> NSStackView {
+            let r = NSStackView(views: [l, NSView(), sw]); r.orientation = .horizontal; r.alignment = .top
+            return r
+        }
+        sounds.target = self; sounds.action = #selector(flip(_:))
+        haptics.target = self; haptics.action = #selector(flip(_:))
+        let guide = NSButton(title: "", target: self, action: #selector(openGuide))
+        guide.isBordered = false
+        guide.attributedTitle = NSAttributedString(string: "How to use File Scout  ⌘?", attributes: [
+            .font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink,
+            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.line])
+        let stack = NSStackView(views: [
+            row(label("Sounds", "Short, quiet sounds for drops, copy and paste. Also follows your Mac's sound effects setting."), sounds),
+            row(label("Haptics", "Felt on a Force Touch trackpad while holding Back or dragging files."), haptics),
+            guide,
+        ])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = Theme.Space.s4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: Theme.Space.s4),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -Theme.Space.s4),
+            stack.topAnchor.constraint(equalTo: v.topAnchor, constant: Theme.Space.s4),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -Theme.Space.s4),
+            stack.arrangedSubviews[0].widthAnchor.constraint(equalTo: stack.widthAnchor),
+            stack.arrangedSubviews[1].widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        view = v
+        sync()
+    }
+
+    func sync() {
+        guard isViewLoaded else { return }
+        sounds.state = Feedback.shared.soundsOn ? .on : .off
+        haptics.state = Feedback.shared.hapticsOn ? .on : .off
+    }
+
+    @objc private func flip(_ sender: NSSwitch) {
+        if sender === sounds {
+            Feedback.shared.soundsOn = sender.state == .on
+            if Feedback.shared.soundsOn { Feedback.shared.play(.clip) }
+        } else {
+            Feedback.shared.hapticsOn = sender.state == .on
+            if Feedback.shared.hapticsOn { Feedback.shared.play(.spring) }
+        }
+    }
+    @objc private func openGuide() { HelpWindow.shared.show() }
 }

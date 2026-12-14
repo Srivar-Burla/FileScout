@@ -4,7 +4,7 @@ import AppKit
 // the input, table rows and headers, focus rings and empty states.
 
 enum LineIcon: String {
-    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check
+    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -33,6 +33,11 @@ enum LineIcon: String {
             case .chevronUp: m(5, 9.5); l(8, 6.5); l(11, 9.5)
             case .copy: p.appendRect(NSRect(x: 5.5, y: 5.5, width: 7, height: 7)); m(3.5, 10.5); l(3.5, 3.5); l(10.5, 3.5)
             case .check: m(3.5, 8.5); l(6.5, 11.5); l(12.5, 4.5)
+            case .sliders:   // two sliders: a line with a ring on each
+                m(2.5, 5); l(7, 5); m(11, 5); l(13.5, 5)
+                m(2.5, 11); l(4, 11); m(8, 11); l(13.5, 11)
+                p.appendOval(in: NSRect(x: 7, y: 3, width: 4, height: 4))
+                p.appendOval(in: NSRect(x: 4, y: 9, width: 4, height: 4))
             }
             NSColor.black.setStroke()
             p.stroke()

@@ -31,6 +31,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let mark = FigureView(.drawer)
     let speedBars = SpeedBars()
     let copyPathButton = GhostButton(.copy, "Copy path")
+    let settingsButton = GhostButton(.sliders, "Sounds, haptics and help")
+    private lazy var settingsPopover: NSPopover = {
+        let p = NSPopover()
+        p.behavior = .transient
+        p.contentViewController = SettingsPanel()
+        return p
+    }()
     private var flashTimer: Timer?
     private var selectAfterChange: Set<String> = []
     let statusLeft = NSTextField(labelWithString: "")
@@ -135,13 +142,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
-        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, copyPathButton, searchField])
+        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, copyPathButton, settingsButton, searchField])
         bar.orientation = .horizontal
         bar.spacing = 0
         bar.setCustomSpacing(Theme.Space.s2, after: name)
         bar.setCustomSpacing(Theme.Space.s5, after: version)
         bar.setCustomSpacing(Theme.Space.s2, after: upButton)
-        bar.setCustomSpacing(Theme.Space.s2, after: copyPathButton)
+        bar.setCustomSpacing(Theme.Space.s2, after: settingsButton)
+        settingsButton.target = self; settingsButton.action = #selector(showSettings(_:))
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
         mark.track(name)
@@ -337,6 +345,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc func goHomePage() { go(to: Home.key) }
+
+    @objc func showSettings(_ sender: Any?) {
+        if settingsPopover.isShown { settingsPopover.close(); return }
+        (settingsPopover.contentViewController as? SettingsPanel)?.sync()
+        settingsPopover.show(relativeTo: settingsButton.bounds, of: settingsButton, preferredEdge: .maxY)
+    }
 
     /// Command-D: stars the selected items for Home's Favorites, or unstars them.
     @objc func toggleFavorite(_ sender: Any?) {
