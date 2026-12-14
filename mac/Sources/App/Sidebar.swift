@@ -192,7 +192,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     }
     var hoverTracked: Bool {
         scroll.trackingAreas.contains { $0.owner === self && $0.options.contains(.mouseMoved) }
-            && responds(to: Selector(("mouseMoved:"))) && responds(to: Selector(("mouseExited:")))
+            && responds(to: #selector(NSResponder.mouseMoved(with:))) && responds(to: #selector(NSResponder.mouseExited(with:)))
     }
 
     /// The folder selected in the tree, for the sync self-check.
