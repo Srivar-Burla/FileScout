@@ -107,7 +107,7 @@ touch "$APP"
 echo
 echo "Setup finished."
 echo "  File Scout.app      the file browser"
-echo "  filescout-bench    the speed check: ./filescout-bench --app File Scout.app"
+echo "  filescout-bench    the speed check: ./filescout-bench --app 'File Scout.app'"
 [ -n "$FILESCOUT_NO_OPEN" ] || open "$APP"
 echo
 pause "Press any key to close."

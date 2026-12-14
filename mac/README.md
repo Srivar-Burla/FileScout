@@ -27,7 +27,7 @@ also find files Spotlight skips, such as those in hidden folders.
 ## Speed check
 
 ```
-./filescout-bench --app File Scout.app
+./filescout-bench --app "File Scout.app"
 ```
 
 The first run creates test folders in `~/Library/Caches/FileScout` (about a minute).

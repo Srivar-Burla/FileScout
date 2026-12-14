@@ -4,7 +4,7 @@ import Foundation
 //
 //   filescout-bench                     run everything with defaults
 //   filescout-bench --files 100000      size of the big flat folder
-//   filescout-bench --app File Scout.app  also time first rows drawn in the real window
+//   filescout-bench --app "File Scout.app"  also time first rows drawn in the real window
 //
 // Exit code 0 when every budget passes, 1 otherwise.
 
