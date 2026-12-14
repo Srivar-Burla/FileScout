@@ -51,8 +51,9 @@ private final class HistoryCard: NSView {
         plate.lineWidth = picked ? 1.25 : 1
         plate.stroke()
 
-        let name = (path as NSString).lastPathComponent.isEmpty ? "/" : (path as NSString).lastPathComponent
-        let parent = (path as NSString).deletingLastPathComponent
+        let atHome = path == Home.key
+        let name = atHome ? "Home" : ((path as NSString).lastPathComponent.isEmpty ? "/" : (path as NSString).lastPathComponent)
+        let parent = atHome ? "" : (path as NSString).deletingLastPathComponent
         let home = NSHomeDirectory()
         let shownParent = parent.hasPrefix(home) ? "~" + parent.dropFirst(home.count) : parent
         let count = steps < 10 ? "0\(steps)" : "\(steps)"

@@ -60,7 +60,12 @@ final class PathBar: NSView, NSTextFieldDelegate {
         steps.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let home = NSHomeDirectory()
         var parts: [(String, String)] = []     // (title, full path)
-        if newPath == home || newPath.hasPrefix(home + "/") {
+        if let cloud = CloudDrive.containing(newPath, in: CloudDrive.current) {
+            // Inside a cloud drive the path starts at the drive's own name.
+            parts.append((cloud.name, cloud.path))
+            var acc = cloud.path
+            for c in newPath.dropFirst(cloud.path.count).split(separator: "/") { acc += "/" + c; parts.append((String(c), acc)) }
+        } else if newPath == home || newPath.hasPrefix(home + "/") {
             parts.append(("~", home))
             var acc = home
             for c in newPath.dropFirst(home.count).split(separator: "/") { acc += "/" + c; parts.append((String(c), acc)) }
@@ -96,6 +101,19 @@ final class PathBar: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// The Home page: a single step.
+    func showHome() {
+        path = Home.key
+        preview(nil)
+        if editing { endEditing(commit: false) }
+        steps.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let b = StepButton(title: "Home", target: path, last: true)
+        b.go = Home.key
+        b.onClick = { [weak self] p in self?.onGo?(p) }
+        steps.addArrangedSubview(b)
+        toolTip = "Home"
+    }
+
     private var ghost: GhostStep?
     private var ghostSep: NSView?
 
@@ -128,7 +146,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         editing = true
         steps.isHidden = true
         field.isHidden = false
-        field.stringValue = path
+        field.stringValue = path == Home.key ? "" : path
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
         needsDisplay = true

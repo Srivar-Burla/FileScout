@@ -74,7 +74,8 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
 
     func buildRoots() {
         let home = NSHomeDirectory()
-        var places: [Node] = [Node(path: home, name: (home as NSString).lastPathComponent)]
+        var places: [Node] = [Node(path: Home.key, name: "Home", children: []),
+                              Node(path: home, name: (home as NSString).lastPathComponent)]
         for sub in ["Desktop", "Documents", "Downloads"] {
             let p = home + "/" + sub
             if FileManager.default.fileExists(atPath: p) { places.append(Node(path: p, name: sub)) }
@@ -85,8 +86,10 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         for v in vols where v.path.hasPrefix("/Volumes/") {
             drives.append(Node(path: v.path, name: v.lastPathComponent))
         }
-        groups = [Node(path: "", name: "Places", isGroup: true, children: places),
-                  Node(path: "", name: "Drives", isGroup: true, children: drives)]
+        groups = [Node(path: "", name: "Places", isGroup: true, children: places)]
+        let clouds = CloudDrive.all().map { c in Node(path: c.path, name: c.name) }
+        if !clouds.isEmpty { groups.append(Node(path: "", name: "Cloud", isGroup: true, children: clouds)) }
+        groups.append(Node(path: "", name: "Drives", isGroup: true, children: drives))
         outline.reloadData()
         for g in groups { outline.expandItem(g) }
     }
@@ -254,7 +257,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// 800 ms springs it open.
     func outlineView(_ ov: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
                      proposedChildIndex index: Int) -> NSDragOperation {
-        guard let n = item as? Node, !n.isGroup, let op = dropOperation?(info, n.path), !op.isEmpty else {
+        guard let n = item as? Node, !n.isGroup, n.path != Home.key, let op = dropOperation?(info, n.path), !op.isEmpty else {
             endDrag(); return []
         }
         if index != NSOutlineViewDropOnItemIndex { ov.setDropItem(n, dropChildIndex: NSOutlineViewDropOnItemIndex) }

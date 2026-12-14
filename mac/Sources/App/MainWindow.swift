@@ -42,6 +42,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let backButton = HoldButton(.back, "Back (hold for history)")
     let forwardButton = GhostButton(.forward, "Forward")
     let upButton = GhostButton(.up, "Enclosing folder")
+    let homeView = HomeView()
+    /// Showing the Home page rather than a folder (the model keeps the home
+    /// folder open underneath, so search there covers the whole home folder).
+    private(set) var atHome = false
+    private var currentKey: String { atHome ? Home.key : model.path }
 
     var index: NameIndex?
     var measure = false
@@ -88,7 +93,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let status = FillView(Theme.bg); status.topLine = true
         let side = FillView(Theme.sunken); side.rightLine = true
         emptyState.isHidden = true
-        for v in [top, status, side, tableScroll, emptyState] as [NSView] {
+        homeView.isHidden = true
+        for v in [top, status, side, tableScroll, emptyState, homeView] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
@@ -106,7 +112,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         name.setAccessibilityLabel("File Scout")
         let version = NSTextField(labelWithString: appVersion)
         version.font = Theme.mono(12); version.textColor = Theme.inkFaint
-        pathBar.onGo = { [weak self] p in self?.goToPath(p) }
+        pathBar.onGo = { [weak self] p in if p == Home.key { self?.go(to: Home.key) } else { self?.goToPath(p) } }
+        homeView.onOpen = { [weak self] p in self?.openFromHome(p) }
+        homeView.onReveal = { [weak self] p in self?.goToPath(p) }
+        homeView.onCaption = { [weak self] c in self?.flash(c) }
+        homeView.dropOperation = { [weak self] info, folder in self?.dropOperation(info, into: folder) ?? [] }
+        homeView.onDrop = { [weak self] urls, folder, op in self?.drop(urls, into: folder, operation: op) {} }
         copyPathButton.target = self; copyPathButton.action = #selector(copyPathButtonTapped)
         searchField.placeholder = "Search this folder"
         searchField.onChange = { [weak self] _ in self?.searchChanged() }
@@ -229,6 +240,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             tableScroll.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             tableScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
 
+            homeView.topAnchor.constraint(equalTo: top.bottomAnchor),
+            homeView.bottomAnchor.constraint(equalTo: status.topAnchor),
+            homeView.leadingAnchor.constraint(equalTo: side.trailingAnchor),
+            homeView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+
             emptyState.topAnchor.constraint(equalTo: tableScroll.topAnchor, constant: 32),
             emptyState.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
             emptyState.leadingAnchor.constraint(equalTo: tableScroll.leadingAnchor, constant: Theme.Space.s5),
@@ -251,10 +267,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // MARK: navigation
 
     func go(to path: String, recordHistory: Bool = true) {
+        if path == Home.key { showHome(recordHistory: recordHistory); return }
         let p = (path as NSString).standardizingPath
-        if p == model.path && !searching { return }
-        if recordHistory && !model.path.isEmpty { back.append(model.path); forward.removeAll() }
+        if p == model.path && !searching && !atHome { return }
+        if recordHistory && !currentKey.isEmpty { back.append(currentKey); forward.removeAll() }
+        atHome = false
         endSearch(clearField: true)
+        syncHomeVisibility()
         navStarted = DispatchTime.now().uptimeNanoseconds
         firstRowsMs = nil
         lastError = nil
@@ -272,15 +291,71 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         sidebar.reveal(p)
     }
 
+    // MARK: the Home page
+
+    private func showHome(recordHistory: Bool) {
+        if atHome && !searching { return }
+        if recordHistory && !currentKey.isEmpty && !atHome { back.append(currentKey); forward.removeAll() }
+        let home = NSHomeDirectory()
+        atHome = true
+        endSearch(clearField: true)
+        lastError = nil
+        emptyState.isHidden = true
+        if model.path != home { model.open(home); table.reloadData() }
+        syncHomeVisibility()
+        homeView.refresh()
+        pathBar.showHome()
+        window?.title = "Home"
+        searchField.placeholder = "Search your home folder"
+        statusLeft.stringValue = homeView.summary
+        statusRight.stringValue = ""
+        hoverRow = -1
+        updateButtons()
+        sidebar.reveal(Home.key)
+    }
+
+    /// The Home page shows unless a search is showing its results over it.
+    private func syncHomeVisibility() {
+        let show = atHome && !searching
+        homeView.isHidden = !show
+        tableScroll.isHidden = show
+        if show { emptyState.isHidden = true }
+    }
+
+    private func openFromHome(_ p: String) {
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: p, isDirectory: &isDir)
+        if exists && isDir.boolValue && !["app", "bundle", "pkg"].contains((p as NSString).pathExtension) {
+            go(to: p)
+        } else if exists {
+            NSWorkspace.shared.open(URL(fileURLWithPath: p))
+        } else {
+            flash("\((p as NSString).lastPathComponent) isn't there any more")
+            Feedback.shared.play(.fail)
+        }
+    }
+
+    @objc func goHomePage() { go(to: Home.key) }
+
+    /// Command-D: stars the selected items for Home's Favorites, or unstars them.
+    @objc func toggleFavorite(_ sender: Any?) {
+        let paths = selectedPaths()
+        guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
+        let starred = Home.toggleFavorites(paths)
+        Feedback.shared.play(.clip)
+        let what = paths.count == 1 ? (paths[0] as NSString).lastPathComponent : "\(paths.count)"
+        flash(starred ? "starred \(what) · on Home" : "unstarred \(what)")
+    }
+
     private func updateButtons() {
         backButton.isEnabled = !back.isEmpty
         forwardButton.isEnabled = !forward.isEmpty
-        upButton.isEnabled = model.path != "/"
+        upButton.isEnabled = !atHome && model.path != "/"
     }
 
     @objc func goBack() {
         guard let p = back.popLast() else { return }
-        forward.append(model.path)
+        forward.append(currentKey)
         go(to: p, recordHistory: false)
     }
     // MARK: back with memory: the history stack
@@ -337,7 +412,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard n >= 1, n <= back.count else { return }
         let target = back[back.count - n]
         let skipped = back[(back.count - n + 1)...]
-        forward.append(model.path)
+        forward.append(currentKey)
         forward.append(contentsOf: skipped.reversed())
         back.removeLast(n)
         go(to: target, recordHistory: false)
@@ -346,7 +421,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     @objc func goForward() {
         guard let p = forward.popLast() else { return }
-        back.append(model.path)
+        back.append(currentKey)
         go(to: p, recordHistory: false)
     }
     @objc func goUp() {
@@ -566,7 +641,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         switch item.action {
         case #selector(toggleSounds(_:)): item.state = Feedback.shared.soundsOn ? .on : .off; return true
         case #selector(toggleHaptics(_:)): item.state = Feedback.shared.hapticsOn ? .on : .off; return true
-        case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0
+        case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
+        case #selector(toggleFavorite(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
         case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
         case #selector(pasteMove(_:)): return !FileClipboard.fileURLs().isEmpty && !searching
         case #selector(goBack), #selector(showBackHistory(_:)): return !back.isEmpty
@@ -607,6 +683,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if case .finished = u { /* folder finished in background while searching */ }
             return
         }
+        if atHome { if case .finished = u { table.reloadData() }; return }
         switch u {
         case .firstRows:
             table.reloadData()
@@ -679,6 +756,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         hits = []
         let s = Search(query: text, scope: model.path, index: index)
         search = s
+        syncHomeVisibility()
         searchDone = false
         emptyState.isHidden = true
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = false
@@ -731,8 +809,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         hits = []
         searchField.busy = false
         if clearField { searchField.stringValue = "" }
+        syncHomeVisibility()
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
         table.reloadData()
+        if atHome { statusLeft.stringValue = homeView.summary; updateEmptyState(); return }
         statusLeft.stringValue = model.isLoading ? "Reading…" : count(model.entries.count)
         updateEmptyState()
     }
@@ -757,6 +837,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     /// Shows the Linework empty state when the list has nothing to show.
     private func updateEmptyState() {
+        if atHome && !searching { emptyState.isHidden = true; return }
         if let err = lastError, !searching {
             let p = model.path
             if p.hasPrefix("/Volumes/"), !FileManager.default.fileExists(atPath: volumeRoot(p)) {

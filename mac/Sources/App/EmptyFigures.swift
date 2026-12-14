@@ -4,7 +4,7 @@ import AppKit
 // that already says what happened, and gives one small answer to the pointer.
 
 enum EmptyKind: CaseIterable {
-    case noMatches, empty, denied, missing, unplugged, allHidden
+    case noMatches, empty, denied, missing, unplugged, allHidden, noFavorites
 
     func make() -> Sketch {
         switch self {
@@ -14,6 +14,7 @@ enum EmptyKind: CaseIterable {
         case .missing: return SignpostSketch()
         case .unplugged: return DriveSketch()
         case .allHidden: return ScreenSketch()
+        case .noFavorites: return ShelfSketch()
         }
     }
 }
@@ -345,4 +346,49 @@ final class ScreenSketch: Sketch {
         caption = "fold \(Int(fold.target.rounded()))° · hidden items"
     }
     override func leave() { fold.target = restFold; panels.forEach { $0.hot = false }; caption = "rest" }
+}
+
+// MARK: No favorites: an empty tray with one card that sits up to be filled.
+
+final class ShelfSketch: Sketch {
+    override var label: String { "An empty tray with a card waiting to be marked" }
+    private let W = 74.0, D = 48.0, t = 2.4, cardW = 38.0, cardH = 30.0, hingeY = 12.0, cardX = 18.0
+    private let floor = Solid(), card = Solid()
+    private let slots = Mark(.faint, dash: true), ribbon = Mark(.strong, fill: true)
+    private var lift: Spring!
+    private let restAngle = 10.0, upAngle = 46.0
+
+    override init() {
+        super.init()
+        paint = floor.marks + [slots] + card.marks + [ribbon]
+        lift = spring(restAngle)
+        iso.frame([(0, 0, 0), (W, 0, 0), (0, D, 0), (W, D, 0), (cardX, hingeY, cardH * 0.8), (cardX + cardW, hingeY, cardH * 0.8)])
+        block(floor, Outline.rect(0, 0, W, D, 5), z0: 0, z1: t)
+        // Where cards would lie: dashed, empty.
+        for x in [8.0, 40.0] {
+            slots.add(Outline.rect(x, 30, x + 26, 42, 2.5).map { iso.p($0.x, $0.y, t) }, closed: true)
+        }
+        layout()
+    }
+
+    override func layout() {
+        let a = lift.x * .pi / 180, sa = sin(a), ca = cos(a)
+        let x0 = cardX, y0 = hingeY, z0 = t
+        // The card is hinged along its near edge and rises away from the viewer.
+        func at(_ u: Double, _ v: Double, _ w: Double) -> (Double, Double, Double) {
+            (x0 + u, y0 + v * ca - w * sa, z0 + v * sa + w * ca)
+        }
+        plate(card, Outline.rect(0, 0, cardW, cardH, 3.5), thick: 1.6, frontFacing: true, at: at)
+        // A ribbon marker hanging from the card's far edge, with a notched tail.
+        let rib: [(Double, Double)] = [(26, cardH), (32, cardH), (32, cardH - 12), (29, cardH - 9), (26, cardH - 12)]
+        ribbon.set(rib.map { let p = at($0.0, $0.1, 1.7); return iso.p(p.0, p.1, p.2) })
+    }
+
+    override func point(_ p: CGPoint) {
+        let o = nearness(p, to: iso.p(cardX + cardW / 2, hingeY + 10, 10))
+        lift.target = restAngle + (upAngle - restAngle) * (o * o * (3 - 2 * o))
+        ribbon.hot = o > 0.5
+        caption = "0 favorites · ⌘D stars"
+    }
+    override func leave() { lift.target = restAngle; ribbon.hot = false; caption = "rest" }
 }

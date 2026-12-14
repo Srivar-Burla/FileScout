@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.3.1"
+let appVersion = "0.4"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.index = try? NameIndex(file: support + "/File Scout/names.sqlite")
         main.index?.watchAll()
 
-        var start = NSHomeDirectory()
+        var start = Home.key       // the Home page, unless a folder was asked for
         if let i = args.firstIndex(of: "--measure"), i + 1 < args.count {
             main.measure = true
             start = args[i + 1]
@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Copy path", #selector(MainWindowController.copyPath(_:)), "c", [.command, .option]),
+            item("Add to Favorites", #selector(MainWindowController.toggleFavorite(_:)), "d"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Move item here", #selector(MainWindowController.pasteMove(_:)), "v", [.command, .option]),
             .separator(),
@@ -109,7 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Back history…", #selector(MainWindowController.showBackHistory(_:)), "[", [.command, .option]),
             item("Forward", #selector(MainWindowController.goForward), "]"),
             item("Enclosing folder", #selector(MainWindowController.goUp), up),
-            item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),
+            item("Home", #selector(MainWindowController.goHomePage), "h", [.command, .shift]),
+            item("Home folder", #selector(MainWindowController.goHome), "h", [.command, .option, .shift]),
             .separator(),
             item("Go to path…", #selector(MainWindowController.editPath(_:)), "l"),
             item("Go to folder…", #selector(MainWindowController.editPath(_:)), "g", [.command, .shift]),
