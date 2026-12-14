@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.1"
+let appVersion = "0.2"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -59,8 +59,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Close window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
+            item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Copy path", #selector(MainWindowController.copyPath(_:)), "c", [.command, .option]),
             item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Move item here", #selector(MainWindowController.pasteMove(_:)), "v", [.command, .option]),
+            .separator(),
             item("Select all", #selector(NSText.selectAll(_:)), "a"),
         ])
         menu("View", [
@@ -72,6 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Forward", #selector(MainWindowController.goForward), "]"),
             item("Enclosing folder", #selector(MainWindowController.goUp), up),
             item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),
+            .separator(),
+            item("Go to path…", #selector(MainWindowController.editPath(_:)), "l"),
+            item("Go to folder…", #selector(MainWindowController.editPath(_:)), "g", [.command, .shift]),
         ])
         NSApp.mainMenu = bar
     }

@@ -16,7 +16,7 @@ final class FileTable: NSTableView {
     }
 }
 
-final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation {
     let model = FolderModel()
     let sidebar = Sidebar()
     let table = FileTable()
@@ -24,7 +24,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let searchField = SearchBox()
     let emptyState = EmptyStateView()
     private var lastError: String?
-    let pathLabel = NSTextField(labelWithString: "")
+    let pathBar = PathBar()
+    let mark = FigureView(.drawer)
+    let speedBars = SpeedBars()
+    let copyPathButton = GhostButton(.copy, "Copy path")
+    private var flashTimer: Timer?
+    private var selectAfterChange: Set<String> = []
     let statusLeft = NSTextField(labelWithString: "")
     let statusRight = NSTextField(labelWithString: "")
     let backButton = GhostButton(.back, "Back")
@@ -82,13 +87,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
 
         // Top bar (Linework TopBar): name 15/500, version in mono, nav, path, search.
-        let name = NSTextField(labelWithString: "File Scout")
-        name.font = Theme.sans(15, medium: true); name.textColor = Theme.ink
+        // Wordmark: the mark, then "File" in the sans and "Scout" in Linework's serif italic.
+        let word = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(15, medium: true), .foregroundColor: Theme.ink])
+        word.append(NSAttributedString(string: "Scout", attributes: [.font: Theme.serifItalic(17), .foregroundColor: Theme.ink, .baselineOffset: -0.5]))
+        let wordLabel = NSTextField(labelWithAttributedString: word)
+        mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        let name = NSStackView(views: [mark, wordLabel])
+        name.spacing = Theme.Space.s2
+        name.setAccessibilityElement(true)
+        name.setAccessibilityLabel("File Scout")
         let version = NSTextField(labelWithString: appVersion)
         version.font = Theme.mono(12); version.textColor = Theme.inkFaint
-        pathLabel.font = Theme.sans(13); pathLabel.textColor = Theme.inkMuted
-        pathLabel.lineBreakMode = .byTruncatingHead
-        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pathBar.onGo = { [weak self] p in self?.goToPath(p) }
+        copyPathButton.target = self; copyPathButton.action = #selector(copyPathButtonTapped)
         searchField.placeholder = "Search this folder"
         searchField.onChange = { [weak self] _ in self?.searchChanged() }
         searchField.onCancel = { [weak self] in
@@ -104,14 +116,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
-        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathLabel, NSView(), searchField])
+        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, copyPathButton, searchField])
         bar.orientation = .horizontal
         bar.spacing = 0
         bar.setCustomSpacing(Theme.Space.s2, after: name)
         bar.setCustomSpacing(Theme.Space.s5, after: version)
-        bar.setCustomSpacing(Theme.Space.s3, after: upButton)
+        bar.setCustomSpacing(Theme.Space.s2, after: upButton)
+        bar.setCustomSpacing(Theme.Space.s2, after: copyPathButton)
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
+        mark.track(name)
 
         // Sidebar
         sidebar.scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -121,7 +135,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         statusLeft.font = Theme.caption; statusLeft.textColor = Theme.inkMuted
         statusRight.font = Theme.mono(12); statusRight.textColor = Theme.inkMuted
         statusRight.alignment = .right
-        let sbar = NSStackView(views: [statusLeft, NSView(), statusRight])
+        let sbar = NSStackView(views: [statusLeft, NSView(), speedBars, statusRight])
         sbar.translatesAutoresizingMaskIntoConstraints = false
         status.addSubview(sbar)
 
@@ -156,6 +170,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.cornerView = nil
         updateHeaderSort()
         tableScroll.documentView = table
+        tableScroll.wantsLayer = true
         tableScroll.hasVerticalScroller = true
         tableScroll.hasHorizontalScroller = false
         tableScroll.autohidesScrollers = true
@@ -227,8 +242,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         model.open(p)
         table.reloadData()
         table.scrollRowToVisible(0)
-        let home = NSHomeDirectory()
-        pathLabel.stringValue = p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
+        pathBar.show(p)
         window?.title = (p as NSString).lastPathComponent
         searchField.placeholder = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
         statusLeft.stringValue = "Reading…"
@@ -299,6 +313,146 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         for f in files { NSWorkspace.shared.open(f) }
     }
 
+    // MARK: paths and clipboard
+
+    /// Goes to a typed or pasted path: a folder opens, a file opens its folder with
+    /// the file selected.
+    func goToPath(_ text: String) {
+        let p = normalizePath(text)
+        var isDir: ObjCBool = false
+        guard !p.isEmpty, FileManager.default.fileExists(atPath: p, isDirectory: &isDir) else {
+            flash("No file or folder at \(text.trimmingCharacters(in: .whitespacesAndNewlines))")
+            return
+        }
+        if isDir.boolValue && !["app", "bundle", "pkg"].contains((p as NSString).pathExtension.lowercased()) {
+            go(to: p)
+        } else {
+            let parent = (p as NSString).deletingLastPathComponent
+            let name = (p as NSString).lastPathComponent
+            if parent == model.path && !searching {
+                if let i = model.entries.firstIndex(where: { $0.name == name }) {
+                    table.selectRowIndexes([i], byExtendingSelection: false); table.scrollRowToVisible(i)
+                }
+            } else {
+                go(to: parent)
+                selectWhenLoaded = name
+            }
+        }
+        window?.makeFirstResponder(table)
+    }
+
+    private func selectedPaths() -> [String] {
+        table.selectedRowIndexes.compactMap { path(ofRow: $0)?.0 }
+    }
+
+    /// A short note in the status bar that fades back to the timing.
+    private func flash(_ text: String) {
+        let previous = statusRight.stringValue
+        statusRight.stringValue = text
+        statusRight.textColor = Theme.ink
+        flashTimer?.invalidate()
+        flashTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            if self.statusRight.stringValue == text { self.statusRight.stringValue = previous }
+            self.statusRight.textColor = Theme.inkMuted
+        }
+    }
+
+    @objc func copy(_ sender: Any?) {
+        let paths = selectedPaths()
+        guard !paths.isEmpty else { NSSound.beep(); return }
+        FileClipboard.copy(paths)
+        table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<table.numberOfRows), columnIndexes: [0])
+        flash(paths.count == 1 ? "Copied \((paths[0] as NSString).lastPathComponent)" : "Copied \(paths.count) items")
+    }
+
+    @objc func cut(_ sender: Any?) {
+        let paths = selectedPaths()
+        guard !paths.isEmpty else { NSSound.beep(); return }
+        FileClipboard.copy(paths, cut: true)
+        table.reloadData()
+        flash(paths.count == 1 ? "Cut \((paths[0] as NSString).lastPathComponent): paste to move it" : "Cut \(paths.count) items: paste to move them")
+    }
+
+    @objc func copyPath(_ sender: Any?) {
+        let paths = selectedPaths()
+        let list = paths.isEmpty ? [model.path] : paths
+        FileClipboard.copyPaths(list)
+        flash(list.count == 1 ? "Copied \(list[0])" : "Copied \(list.count) paths")
+    }
+
+    @objc func copyPathButtonTapped() {
+        copyPath(nil)
+        copyPathButton.icon = .check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.copyPathButton.icon = .copy }
+    }
+
+    @objc func editPath(_ sender: Any?) { pathBar.beginEditing() }
+
+    /// Command-V: files on the pasteboard are pasted here; a path is opened.
+    @objc func paste(_ sender: Any?) { pasteFiles(move: false) }
+    @objc func pasteMove(_ sender: Any?) { pasteFiles(move: true) }
+
+    private func pasteFiles(move: Bool) {
+        if FileClipboard.fileURLs().isEmpty {
+            if let p = FileClipboard.pastedPath() { goToPath(p) } else { NSSound.beep() }
+            return
+        }
+        guard !searching, !model.path.isEmpty else { flash("Open a folder to paste into"); return }
+        let folder = model.path
+        flash("Pasting…")
+        FileClipboard.paste(into: folder, move: move) { [weak self] r, moved in
+            guard let self = self else { return }
+            let names = Set(r.done.map { ($0 as NSString).lastPathComponent })
+            if self.model.path == folder {
+                self.selectAfterChange = names
+                let rows = IndexSet(self.model.entries.indices.filter { names.contains(self.model.entries[$0].name) })
+                if !rows.isEmpty { self.table.selectRowIndexes(rows, byExtendingSelection: false); self.selectAfterChange = [] }
+            }
+            self.table.reloadData()
+            if let f = r.failed.first {
+                self.flash("Couldn't paste \(f.0): \(f.1)")
+            } else {
+                let verb = moved ? "Moved" : "Pasted"
+                self.flash(r.done.count == 1 ? "\(verb) \((r.done[0] as NSString).lastPathComponent)" : "\(verb) \(r.done.count) items")
+            }
+        }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0
+        case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
+        case #selector(pasteMove(_:)): return !FileClipboard.fileURLs().isEmpty && !searching
+        case #selector(goBack): return !back.isEmpty
+        case #selector(goForward): return !forward.isEmpty
+        default: return true
+        }
+    }
+
+    /// Linework entrance for the rows on screen: fade in and rise 8px, 30 ms apart.
+    /// Runs after the first rows are drawn, so it never delays them.
+    private func animateEntrance() {
+        guard !measure, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let visible = table.rows(in: table.visibleRect)
+        guard visible.length > 0 else { return }
+        let now = CACurrentMediaTime()
+        for (n, row) in (visible.location..<min(visible.location + visible.length, visible.location + 24)).enumerated() {
+            guard let rv = table.rowView(atRow: row, makeIfNecessary: false), let layer = rv.layer else { continue }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0; fade.toValue = 1
+            let rise = CABasicAnimation(keyPath: "transform.translation.y")
+            rise.fromValue = 8; rise.toValue = 0
+            let g = CAAnimationGroup()
+            g.animations = [fade, rise]
+            g.duration = 0.48
+            g.beginTime = now + Double(n) * 0.03
+            g.fillMode = .backwards
+            g.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            layer.add(g, forKey: "enter")
+        }
+    }
+
     // MARK: model updates
 
     private func modelUpdated(_ u: FolderModel.Update) {
@@ -318,6 +472,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             statusLeft.stringValue = "Reading… " + count(model.entries.count)
             statusRight.stringValue = String(format: "first rows %.0f ms", ms)
             if measure { print(String(format: "first-rows-drawn-ms=%.1f rows=%d", ms, model.entries.count)); fflush(stdout) }
+            speedBars.add(ms)
+            animateEntrance()
         case .progress:
             table.noteNumberOfRowsChanged()
             statusLeft.stringValue = "Reading… " + count(model.entries.count)
@@ -335,7 +491,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             }
         case .changed:
-            let sel = Set(table.selectedRowIndexes.compactMap { $0 < model.entries.count ? model.entries[$0].name : nil })
+            var sel = Set(table.selectedRowIndexes.compactMap { $0 < model.entries.count ? model.entries[$0].name : nil })
+            if !selectAfterChange.isEmpty, model.entries.contains(where: { selectAfterChange.contains($0.name) }) {
+                sel = selectAfterChange; selectAfterChange = []
+            }
             table.reloadData()
             if !sel.isEmpty {
                 let rows = IndexSet(model.entries.indices.filter { sel.contains(model.entries[$0].name) })
@@ -375,6 +534,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = false
         table.reloadData()
         statusLeft.stringValue = "Searching…"
+        searchField.busy = true
         statusRight.stringValue = ""
         var firstMs: Double?
         let started = DispatchTime.now().uptimeNanoseconds
@@ -391,6 +551,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         s.onDone = { [weak self, weak s] ms in
             guard let self = self, let s = s, self.search === s else { return }
             self.searchDone = true
+            self.searchField.busy = false
             self.updateEmptyState()
             self.statusLeft.stringValue = self.hits.isEmpty ? "No matches in this folder" : self.count(self.hits.count) + " found"
             self.statusRight.stringValue = firstMs == nil ? String(format: "done %.0f ms", ms)
@@ -418,6 +579,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         search?.cancel()
         search = nil
         hits = []
+        searchField.busy = false
         if clearField { searchField.stringValue = "" }
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
         table.reloadData()
@@ -446,13 +608,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     /// Shows the Linework empty state when the list has nothing to show.
     private func updateEmptyState() {
         if let err = lastError, !searching {
-            emptyState.show("Can't open this folder", err)
+            emptyState.show("Can't open this folder", err, figure: .padlock)
         } else if searching {
             if hits.isEmpty && searchDone {
-                emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Nothing in this folder or its subfolders has that in its name.")
+                emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Spotlight and the filename index found nothing with that in its name, here or in any folder inside.", figure: .signpost)
             } else { emptyState.isHidden = true }
         } else if !model.isLoading && model.entries.isEmpty {
-            emptyState.show("This folder is empty", model.showHidden ? "It has no items." : "Hidden items aren't shown. Press Shift-Command-. to show them.")
+            emptyState.show("This folder is empty", model.showHidden ? "Files you add here show up straight away." : "Files you add here show up straight away. Hidden items aren't shown: press Shift-Command-. to see them.", figure: .emptyFolder)
         } else {
             emptyState.isHidden = true
         }
@@ -477,7 +639,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         switch id.rawValue {
         case "name":
             cell.textField?.stringValue = e.name
-            cell.textField?.textColor = e.hidden ? Theme.inkMuted : Theme.ink
+            let isCut = !FileClipboard.cutPaths.isEmpty && FileClipboard.cutPaths.contains(p)
+            cell.textField?.textColor = isCut ? Theme.inkFaint : (e.hidden ? Theme.inkMuted : Theme.ink)
+            cell.imageView?.alphaValue = isCut ? 0.45 : 1
             let icon = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)
             cell.imageView?.image = icon
             cell.imageView?.contentTintColor = Theme.inkMuted

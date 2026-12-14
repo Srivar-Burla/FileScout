@@ -21,6 +21,9 @@ enum Theme {
     static let inkMuted = token(0x6b6b72, 0x9d9da6)
     static let inkFaint = token(0xa3a3ab, 0x5c5c64)
     static let line = token(0xe8e8eb, 0x232327)
+    static let figStrong = token(0x9f9fa8, 0x7a7a84)
+    static let fig = token(0xc4c4cb, 0x4a4a52)
+    static let figSoft = token(0xe2e2e6, 0x2c2c32)
     static let lineControl = token(0x8a8a92, 0x66666f)
     static let focus = token(0x2b59c3, 0x7aa2ff)
     static let success = token(0x1f7a4a, 0x4cc38a)
@@ -31,7 +34,7 @@ enum Theme {
     // Both are bundled (OFL) and registered at launch; weights 400 and 500 only.
     static func registerFonts() {
         guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Fonts") else { return }
-        for name in ["HankenGrotesk.ttf", "JetBrainsMono.ttf"] {
+        for name in ["HankenGrotesk.ttf", "JetBrainsMono.ttf", "Newsreader-Italic.ttf"] {
             CTFontManagerRegisterFontsForURL(dir.appendingPathComponent(name) as CFURL, .process, nil)
         }
     }
@@ -58,6 +61,10 @@ enum Theme {
         font("Hanken Grotesk", size, weight: medium ? 500 : 400) {
             NSFont.systemFont(ofSize: size, weight: medium ? .medium : .regular)
         }
+    }
+    /// Newsreader italic: Linework's one accent word (here, "Scout" in the wordmark).
+    static func serifItalic(_ size: CGFloat) -> NSFont {
+        NSFont(name: "Newsreader16pt-Italic", size: size) ?? NSFont(name: "Georgia-Italic", size: size) ?? sans(size)
     }
     static func mono(_ size: CGFloat) -> NSFont {
         font("JetBrains Mono", size, weight: 400) { NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) }

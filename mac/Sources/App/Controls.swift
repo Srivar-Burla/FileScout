@@ -4,7 +4,7 @@ import AppKit
 // the input, table rows and headers, focus rings and empty states.
 
 enum LineIcon: String {
-    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp
+    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -31,6 +31,8 @@ enum LineIcon: String {
             case .link: m(4, 2.5); l(9, 2.5); l(12, 5.5); l(12, 13.5); l(4, 13.5); p.close(); m(6.5, 11); l(9.5, 8); m(7, 8); l(9.5, 8); l(9.5, 10.5)
             case .chevronDown: m(5, 6.5); l(8, 9.5); l(11, 6.5)
             case .chevronUp: m(5, 9.5); l(8, 6.5); l(11, 9.5)
+            case .copy: p.appendRect(NSRect(x: 5.5, y: 5.5, width: 7, height: 7)); m(3.5, 10.5); l(3.5, 3.5); l(10.5, 3.5)
+            case .check: m(3.5, 8.5); l(6.5, 11.5); l(12.5, 4.5)
             }
             NSColor.black.setStroke()
             p.stroke()
@@ -54,7 +56,7 @@ func drawFocusRing(_ rect: NSRect, radius: CGFloat) {
 /// ink-muted icon that turns ink on hover, ink-faint when disabled.
 final class GhostButton: NSButton {
     private var hovering = false { didSet { needsDisplay = true } }
-    private let icon: LineIcon
+    var icon: LineIcon { didSet { needsDisplay = true } }
 
     init(_ icon: LineIcon, _ label: String) {
         self.icon = icon
@@ -118,6 +120,17 @@ final class SearchBox: NSView, NSTextFieldDelegate {
     private var hovering = false { didSet { needsDisplay = true } }
     private let inset: CGFloat = 3     // room for the focus ring
 
+    /// While a search gathers results the lens tilts; it settles when the search is done.
+    var busy = false {
+        didSet {
+            guard busy != oldValue, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.36
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                self.iconView.animator().frameCenterRotation = self.busy ? 18 : 0
+            }
+        }
+    }
     var onChange: ((String) -> Void)?
     var onCancel: (() -> Void)?
     var onMoveDown: (() -> Void)?
@@ -254,6 +267,7 @@ final class LineHeaderCell: NSTableHeaderCell {
 
 /// Linework EmptyState: a 14px/500 title and a 13px ink-muted line below it.
 final class EmptyStateView: NSView {
+    let figure = FigureView(.emptyFolder)
     private let title = NSTextField(labelWithString: "")
     private let body = NSTextField(wrappingLabelWithString: "")
     override init(frame: NSRect) {
@@ -262,11 +276,15 @@ final class EmptyStateView: NSView {
         title.font = Theme.heading; title.textColor = Theme.ink; title.alignment = .center
         body.font = Theme.sans(13); body.textColor = Theme.inkMuted; body.alignment = .center
         body.preferredMaxLayoutWidth = 360
-        let stack = NSStackView(views: [title, body])
+        figure.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        figure.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        let stack = NSStackView(views: [figure, title, body])
         stack.orientation = .vertical
         stack.spacing = Theme.Space.s2
+        stack.setCustomSpacing(Theme.Space.s4, after: figure)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        figure.track(self)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -Theme.Space.s6),
@@ -274,6 +292,37 @@ final class EmptyStateView: NSView {
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ t: String, _ b: String) { title.stringValue = t; body.stringValue = b; isHidden = false }
+    func show(_ t: String, _ b: String, figure kind: FigureKind) {
+        if figure.kind != kind || isHidden { figure.kind = kind }
+        title.stringValue = t; body.stringValue = b; isHidden = false
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }   // clicks go to the list
+}
+
+/// The last five folder opens as tiny bars, newest in blue: speed you can see.
+final class SpeedBars: NSView {
+    private var values: [Double] = []
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 24).isActive = true
+        heightAnchor.constraint(equalToConstant: 12).isActive = true
+        toolTip = "First rows, last five folders opened"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func add(_ ms: Double) {
+        values.append(ms)
+        if values.count > 5 { values.removeFirst(values.count - 5) }
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard !values.isEmpty else { return }
+        // Scale to the 100 ms budget: a full bar means right at the budget.
+        for (i, v) in values.enumerated() {
+            let h = max(2, min(1, v / 100) * bounds.height)
+            let x = bounds.maxX - CGFloat(values.count - i) * 5
+            (i == values.count - 1 ? Theme.focus : Theme.fig).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: 3, height: h), xRadius: 1, yRadius: 1).fill()
+        }
+    }
 }
