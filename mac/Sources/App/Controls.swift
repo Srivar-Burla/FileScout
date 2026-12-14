@@ -225,9 +225,17 @@ final class LineRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override func drawSelection(in dirtyRect: NSRect) {
         let focused = window?.isKeyWindow == true && (window?.firstResponder === superview)
-        let color: NSColor = onSunkenGround ? Theme.hover : (focused ? Theme.hover : Theme.sunken)
-        color.setFill()
         let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0)
+        if onSunkenGround {
+            // In the tree the open folder is a raised plate: page colour and a hairline
+            // ring, so it is plain which folder the list is showing.
+            let path = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
+            Theme.bg.setFill(); path.fill()
+            Theme.line.setStroke(); path.lineWidth = 1; path.stroke()
+            return
+        }
+        let color: NSColor = focused ? Theme.hover : Theme.sunken
+        color.setFill()
         if inset > 0 {
             NSBezierPath(roundedRect: r, xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm).fill()
         } else {

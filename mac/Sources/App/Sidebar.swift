@@ -39,6 +39,8 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         outline.dataSource = self
         outline.delegate = self
         outline.focusRingType = .none
+        outline.target = self
+        outline.action = #selector(clicked)
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -88,38 +90,63 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         }
     }
 
-    /// Selects `path` in the tree, expanding and loading its ancestors as needed.
+    /// Selects `path` in the tree, expanding and loading its ancestors as needed,
+    /// and opens the folder itself so its subfolders show: the tree follows the list.
     func reveal(_ path: String) {
+        walkGeneration &+= 1
+        let gen = walkGeneration
         let roots = groups.flatMap { $0.children ?? [] }
         guard let root = roots.filter({ path == $0.path || path.hasPrefix($0.path == "/" ? "/" : $0.path + "/") })
                 .max(by: { $0.path.count < $1.path.count }) else {
-            outline.deselectAll(nil); return
+            revealing = true; outline.deselectAll(nil); revealing = false; return
         }
-        walk(from: root, to: path)
+        walk(from: root, to: path, gen: gen)
     }
 
-    private func walk(from node: Node, to path: String) {
+    private var walkGeneration = 0
+
+    private func walk(from node: Node, to path: String, gen: Int) {
+        guard gen == walkGeneration else { return }   // a newer navigation took over
         if node.path == path {
-            let row = outline.row(forItem: node)
-            if row >= 0 {
-                revealing = true
-                outline.selectRowIndexes([row], byExtendingSelection: false)
-                outline.scrollRowToVisible(row)
-                revealing = false
-            }
+            select(node)
+            open(node, gen: gen)
             return
         }
         load(node) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, gen == self.walkGeneration else { return }
             self.outline.expandItem(node)
             let prefix = node.path == "/" ? "/" : node.path + "/"
             let rest = path.dropFirst(prefix.count)
             let next = rest.split(separator: "/").first.map(String.init) ?? ""
             if let child = node.children?.first(where: { $0.name == next }) {
-                self.walk(from: child, to: path)
+                self.walk(from: child, to: path, gen: gen)
             } else {
-                self.walk(from: node, to: node.path)   // hidden or bundle: select nearest
+                self.select(node)   // hidden folder or bundle: stop at the nearest one shown
             }
+        }
+    }
+
+    private func select(_ node: Node) {
+        let row = outline.row(forItem: node)
+        guard row >= 0 else { return }
+        revealing = true
+        if outline.selectedRow != row { outline.selectRowIndexes([row], byExtendingSelection: false) }
+        revealing = false
+        outline.scrollRowToVisible(row)
+    }
+
+    /// Expands `node` once its subfolders are read, then keeps it and its first
+    /// children in view.
+    private func open(_ node: Node, gen: Int) {
+        load(node) { [weak self] in
+            guard let self = self, gen == self.walkGeneration else { return }
+            guard let kids = node.children, !kids.isEmpty else { return }
+            self.outline.animator().expandItem(node)
+            let row = self.outline.row(forItem: node)
+            guard row >= 0 else { return }
+            let last = min(row + min(kids.count, 6), self.outline.numberOfRows - 1)
+            self.outline.scrollRowToVisible(last)
+            self.outline.scrollRowToVisible(row)
         }
     }
 
@@ -201,6 +228,23 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !revealing, let n = outline.item(atRow: outline.selectedRow) as? Node, !n.isGroup else { return }
+        // Picking a folder in the tree opens it in the list, and the list's go(to:)
+        // calls reveal, which expands it here so its subfolders are one click away.
         onSelect?(n.path)
+        reveal(n.path)   // also when the list already shows it (go(to:) skips that case)
+    }
+
+    /// A click on the folder that is already selected opens or closes it.
+    @objc private func clicked() {
+        let row = outline.clickedRow
+        guard row >= 0, row == outline.selectedRow, let n = outline.item(atRow: row) as? Node, !n.isGroup,
+              NSApp.currentEvent?.clickCount == 1 else { return }
+        // Clicks on the disclosure triangle are handled by the outline itself.
+        if let e = NSApp.currentEvent {
+            let p = outline.convert(e.locationInWindow, from: nil)
+            let cell = outline.frameOfOutlineCell(atRow: row)
+            if cell.insetBy(dx: -4, dy: -4).contains(p) { return }
+        }
+        if outline.isItemExpanded(n) { outline.animator().collapseItem(n) } else { walkGeneration &+= 1; open(n, gen: walkGeneration) }
     }
 }
