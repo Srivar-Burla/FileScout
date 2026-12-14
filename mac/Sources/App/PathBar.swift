@@ -87,7 +87,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
             b.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(rawValue: Float(250 + i)), for: .horizontal)
             steps.addArrangedSubview(b)
         }
-        toolTip = "\(newPath)\nClick a step to go there. ⌘L to type or paste a path."
+        toolTip = nil
         if relay && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let buttons = steps.arrangedSubviews.compactMap { $0 as? StepButton }
             buttons.forEach { $0.dim = true }

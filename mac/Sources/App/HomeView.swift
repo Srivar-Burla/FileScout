@@ -275,7 +275,7 @@ fileprivate final class HomeTile: NSView {
         icon.frame = NSRect(x: 12, y: 16, width: 32, height: 32)
         addSubview(icon)
         registerForDraggedTypes([.fileURL])
-        toolTip = path
+        toolTip = nil   // no path tooltips on files and folders (Srivar)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel((path as NSString).lastPathComponent)
@@ -394,7 +394,7 @@ fileprivate final class HomeRow: NSView {
         isFolder = FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
             && !["app", "bundle", "pkg"].contains((path as NSString).pathExtension)
         super.init(frame: .zero)
-        toolTip = path
+        toolTip = nil   // no path tooltips on files and folders (Srivar)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel((path as NSString).lastPathComponent)
@@ -475,7 +475,7 @@ fileprivate final class DriveRow: NSView {
     init(_ info: Info) {
         self.info = info
         super.init(frame: .zero)
-        toolTip = info.path
+        toolTip = nil
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(info.name)

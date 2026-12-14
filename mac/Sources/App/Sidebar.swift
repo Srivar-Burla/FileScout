@@ -106,7 +106,11 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         groups.append(Node(path: "", name: "Drives", isGroup: true, children: drives))
         outline.reloadData()
         for g in groups { outline.expandItem(g) }
+        if let w = wanted { reveal(w) }     // the list may have opened somewhere before the tree was built
     }
+
+    /// The place the list last asked the tree to show.
+    private var wanted: String?
 
     private func load(_ node: Node, then: (() -> Void)? = nil) {
         if node.children != nil { then?(); return }
@@ -186,7 +190,10 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         guard r >= 0, let rv = outline.rowView(atRow: r, makeIfNecessary: false) as? LineRowView else { return false }
         return rv.isSelected && !rv.plateMarksSelection
     }
-    var hoverTracked: Bool { scroll.trackingAreas.contains { $0.owner === self && $0.options.contains(.mouseMoved) } }
+    var hoverTracked: Bool {
+        scroll.trackingAreas.contains { $0.owner === self && $0.options.contains(.mouseMoved) }
+            && responds(to: Selector(("mouseMoved:"))) && responds(to: Selector(("mouseExited:")))
+    }
 
     /// The folder selected in the tree, for the sync self-check.
     var selectedPath: String? { (outline.item(atRow: outline.selectedRow) as? Node)?.path }
@@ -204,6 +211,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     }
 
     func reveal(_ path: String) {
+        wanted = path
         walkGeneration &+= 1
         let gen = walkGeneration
         // Already selected (the person clicked it in the tree): keep that row, so
@@ -308,7 +316,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         }
     }
 
-    @objc func mouseMoved(with event: NSEvent) {
+    // Sidebar isn't an NSResponder, so the selectors must be named by hand: without
+    // them Swift exports mouseMovedWith: and the tracking area's calls go nowhere.
+    @objc(mouseMoved:) func mouseMoved(with event: NSEvent) {
         let row = outline.row(at: outline.convert(event.locationInWindow, from: nil))
         guard row != hoverRow else { return }
         hoverRow = row
@@ -332,8 +342,8 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// highlights the same folder when it shows it, and the path bar previews it.
     var onHover: ((String?) -> Void)?
     private weak var hoverView: LineRowView?
-    @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids(); hoverView?.hovered = false; hoverView?.peek = false; hoverView = nil; onHover?(nil) }
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids(); hoverView?.hovered = false; hoverView?.peek = false; hoverView = nil; onHover?(nil) }
 
     /// The folder under the pointer lifts its flap fully, its neighbours a third,
     /// the next ones a tenth.
