@@ -112,7 +112,7 @@ class GhostButton: NSButton {
         title = ""
         isBordered = false
         setButtonType(.momentaryChange)
-        toolTip = label
+        tip = HoverTip.Content(label)
         setAccessibilityLabel(label.components(separatedBy: "\n")[0].components(separatedBy: "  ")[0])
         focusRingType = .none
         translatesAutoresizingMaskIntoConstraints = false
@@ -125,11 +125,18 @@ class GhostButton: NSButton {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: ["lw": true]))
     }
-    override func mouseEntered(with e: NSEvent) { hovering = true }
-    override func mouseExited(with e: NSEvent) { hovering = false }
+    override func mouseEntered(with e: NSEvent) { hovering = true; if let t = tip { HoverTip.shared.schedule(t, under: self) } }
+    override func mouseExited(with e: NSEvent) { hovering = false; HoverTip.shared.hide(from: self) }
+    override func mouseDown(with e: NSEvent) { HoverTip.shared.hide(from: self); super.mouseDown(with: e) }
+    /// What the button does and its shortcut, shown in a Linework tip on hover.
+    var tip: HoverTip.Content?
+    override var toolTip: String? {
+        get { nil }
+        set { tip = newValue.map(HoverTip.Content.init) }
+    }
     override func becomeFirstResponder() -> Bool { needsDisplay = true; return super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { needsDisplay = true; return super.resignFirstResponder() }
 
@@ -236,8 +243,8 @@ final class SearchBox: NSView, NSTextFieldDelegate {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: ["lw": true]))
     }
     override func mouseEntered(with e: NSEvent) { hovering = true }
     override func mouseExited(with e: NSEvent) { hovering = false }

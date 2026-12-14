@@ -8,6 +8,7 @@ final class HoldButton: GhostButton {
     static let holdDelay: TimeInterval = 0.3
 
     override func mouseDown(with event: NSEvent) {
+        HoverTip.shared.hide(from: self)
         guard isEnabled, let window = window else { return }
         isHighlighted = true
         let deadline = Date().addingTimeInterval(HoldButton.holdDelay)
