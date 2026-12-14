@@ -17,6 +17,58 @@ final class FileTable: NSTableView {
         default: super.keyDown(with: event)
         }
     }
+
+    // MARK: marquee selection
+
+    /// Dragging from empty space, or from any column but Name, draws a selection
+    /// rectangle; dragging on a name still drags the files. Shift or Command adds
+    /// to the selection instead of replacing it.
+    override func mouseDown(with event: NSEvent) {
+        let start = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: start)
+        let nameCol = column(withIdentifier: .init("name"))
+        let onName = row >= 0 && nameCol >= 0 && rect(ofColumn: nameCol).contains(start)
+        guard !onName, event.clickCount == 1, let window = window else { super.mouseDown(with: event); return }
+        let adding = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
+        let base = adding ? selectedRowIndexes : IndexSet()
+        window.makeFirstResponder(self)
+        var dragged = false
+        let band = MarqueeView()
+        var current = base
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true) {
+            if e.type == .leftMouseUp { break }
+            let p = convert(e.locationInWindow, from: nil)
+            if !dragged {
+                guard hypot(p.x - start.x, p.y - start.y) > 3 else { continue }
+                dragged = true
+                addSubview(band)
+            }
+            autoscroll(with: e)
+            let r = NSRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y))
+            band.frame = r
+            let hit = rows(in: r)
+            let inBand = hit.length > 0 ? IndexSet(integersIn: hit.location..<(hit.location + hit.length)) : IndexSet()
+            let next = base.union(inBand)
+            if next.count > current.count { onGather?() }     // a tick as each one joins
+            if next != current { selectRowIndexes(next, byExtendingSelection: false); current = next }
+        }
+        band.removeFromSuperview()
+        if !dragged {
+            // A plain click on empty space or another column: select that row, or clear.
+            if row >= 0 { super.mouseDown(with: event) } else if !adding { deselectAll(nil) }
+        }
+    }
+    var onGather: (() -> Void)?
+}
+
+/// The selection rectangle: a hairline ink edge over a pale wash, Linework-style.
+final class MarqueeView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 2, yRadius: 2)
+        Theme.glow.withAlphaComponent(0.55).setFill(); path.fill()
+        Theme.ink.withAlphaComponent(0.7).setStroke(); path.lineWidth = 1; path.stroke()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation {
@@ -202,6 +254,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         sidebar.onDrop = { [weak self] urls, folder, op, done in self?.drop(urls, into: folder, operation: op, landed: done) ?? false }
         sidebar.dropOperation = { [weak self] info, folder in self?.dropOperation(info, into: folder) ?? [] }
         table.onUp = { [weak self] in self?.goUp() }
+        table.onGather = { Feedback.shared.play(.hover) }
         table.autosaveName = "FileScoutColumns"
         table.autosaveTableColumns = true
         addColumn("name", "Name", 380, sort: .name)
@@ -760,7 +813,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 let rows = IndexSet(model.entries.indices.filter { sel.contains(model.entries[$0].name) })
                 table.selectRowIndexes(rows, byExtendingSelection: false)
             }
-            statusLeft.stringValue = count(model.entries.count)
+            updateSelectionStatus()
             if let n = renameAfterChange, let r = model.entries.firstIndex(where: { $0.name == n }) {
                 renameAfterChange = nil
                 DispatchQueue.main.async { [weak self] in self?.beginRename(row: r) }
@@ -1031,6 +1084,30 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Theme.Space.s2),
             tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         return cell
+    }
+
+    // MARK: selection read-out
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateSelectionStatus()
+    }
+
+    /// "120 items · 4 selected · 4.0 GB" in the status bar, like Explorer.
+    func updateSelectionStatus() {
+        guard !atHome || searching else { return }
+        let total = numberOfRows(in: table)
+        let rows = table.selectedRowIndexes
+        let base = searching ? "\(total) found" : count(model.isLoading ? model.entries.count : total)
+        guard !rows.isEmpty else { statusLeft.stringValue = base; return }
+        var bytes: Int64 = 0, folders = 0
+        for r in rows {
+            guard let (_, e) = path(ofRow: r) else { continue }
+            if e.isFolder { folders += 1 } else if e.size > 0 { bytes += e.size }
+        }
+        var s = "\(base) · \(rows.count) selected"
+        if bytes > 0 { s += " · " + MainWindowController.sizeFmt.string(fromByteCount: bytes) }
+        if folders > 0 && bytes > 0 { s += " + \(folders == 1 ? "1 folder" : "\(folders) folders")" }
+        statusLeft.stringValue = s
     }
 
     // MARK: drag and drop
