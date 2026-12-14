@@ -9,6 +9,7 @@ final class HomeView: NSScrollView {
     var onCaption: ((String) -> Void)?
     var dropOperation: ((NSDraggingInfo, String) -> NSDragOperation)?
     var onDrop: (([URL], String, NSDragOperation) -> Void)?
+    var extendMenu: ((NSMenu, String) -> Void)?    // the shared items: Open With, Get Info, Share…
 
     fileprivate let canvas = HomeCanvas()
 
@@ -147,10 +148,17 @@ fileprivate final class HomeCanvas: NSView {
         let tileRows = (tiles.count + cols - 1) / cols
         y += CGFloat(tileRows) * (HomeCanvas.tileH + gap) + 16
 
+        let listW = w - pad * 2
+        // Drives sit above Recent and Favorites (Srivar asked): short, fixed, and easy to scan.
+        drivesTitle.sizeToFit()
+        drivesTitle.setFrameOrigin(NSPoint(x: pad, y: y))
+        y += 30
+        for d in drives { d.frame = NSRect(x: pad, y: y, width: min(listW, 640), height: 48); y += 52 }
+        y += 20
+
         recentChip.setFrameOrigin(NSPoint(x: pad, y: y))
         favChip.setFrameOrigin(NSPoint(x: recentChip.frame.maxX + 8, y: y))
         y += 40
-        let listW = w - pad * 2
         if !empty.isHidden {
             empty.frame = NSRect(x: pad, y: y, width: listW, height: 300)
             y += 300
@@ -161,11 +169,6 @@ fileprivate final class HomeCanvas: NSView {
         } else {
             for r in rows { r.frame = NSRect(x: pad, y: y, width: listW, height: 30); y += 30 }
         }
-        y += 28
-        drivesTitle.sizeToFit()
-        drivesTitle.setFrameOrigin(NSPoint(x: pad, y: y))
-        y += 30
-        for d in drives { d.frame = NSRect(x: pad, y: y, width: min(listW, 640), height: 48); y += 52 }
         y += 24
         let h = max(y, home?.contentView.bounds.height ?? 0)
         if frame.size != NSSize(width: w, height: h) { setFrameSize(NSSize(width: w, height: h)) }
@@ -334,6 +337,7 @@ fileprivate final class HomeTile: NSView {
         m.addItem(withTitle: "Copy path", action: #selector(copyIt), keyEquivalent: "").target = self
         m.addItem(.separator())
         m.addItem(withTitle: "Unpin from Quick access", action: #selector(unpinIt), keyEquivalent: "").target = self
+        canvas?.home?.extendMenu?(m, path)
         return m
     }
     @objc private func openIt() { canvas?.open(path) }
@@ -447,6 +451,7 @@ fileprivate final class HomeRow: NSView {
         if isFolder {
             m.addItem(withTitle: "Pin to Quick access", action: #selector(pinIt), keyEquivalent: "").target = self
         }
+        canvas?.home?.extendMenu?(m, path)
         return m
     }
     @objc private func openIt() { canvas?.open(path) }
@@ -540,6 +545,14 @@ fileprivate final class DriveRow: NSView {
     override func mouseUp(with e: NSEvent) {
         if bounds.contains(convert(e.locationInWindow, from: nil)) { canvas?.open(info.path) }
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let m = NSMenu()
+        m.addItem(withTitle: "Open", action: #selector(openIt), keyEquivalent: "").target = self
+        canvas?.home?.extendMenu?(m, info.path)
+        return m
+    }
+    @objc private func openIt() { canvas?.open(info.path) }
 }
 
 // MARK: a Linework chip

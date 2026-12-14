@@ -88,7 +88,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     // MARK: duplicate
 
     @objc func duplicateSelection(_ sender: Any?) {
-        let paths = actionPaths()
+        let paths = actionPaths(sender)
         guard !paths.isEmpty, canWriteHere || searching else { Feedback.shared.play(.fail); return }
         let groups = Dictionary(grouping: paths) { ($0 as NSString).deletingLastPathComponent }
         for (folder, items) in groups {
@@ -106,7 +106,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     // MARK: Trash
 
     @objc func moveToTrash(_ sender: Any?) {
-        let paths = actionPaths()
+        let paths = actionPaths(sender)
         guard !paths.isEmpty, !inTrash else { Feedback.shared.play(.fail); return }
         NSWorkspace.shared.recycle(paths.map { URL(fileURLWithPath: $0) }) { moved, error in
           DispatchQueue.main.async { [weak self] in
@@ -133,7 +133,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
         lastTrashed = [:]
     }
 
-    @objc func putBackSelection(_ sender: Any?) { putBack(actionPaths()) }
+    @objc func putBackSelection(_ sender: Any?) { putBack(actionPaths(sender)) }
 
     /// Moves trashed items back where File Scout trashed them from. Items that
     /// Finder or another app trashed have no record here; those say so.
@@ -203,7 +203,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     // MARK: Finder
 
     @objc func showInFinder(_ sender: Any?) {
-        let paths = actionPaths()
+        let paths = actionPaths(sender)
         if paths.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: model.path)); return }
         NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) })
     }
@@ -211,7 +211,8 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     // MARK: right-click menu
 
     /// The right-clicked row when it isn't part of the selection, else the selection.
-    func actionPaths() -> [String] {
+    func actionPaths(_ sender: Any? = nil) -> [String] {
+        if let p = payload(sender)?.paths { return p }
         let r = table.clickedRow
         if r >= 0 && !table.selectedRowIndexes.contains(r) { return path(ofRow: r).map { [$0.0] } ?? [] }
         return selectedPaths()
@@ -229,30 +230,36 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
             return
         }
         if onItem {
+            let paths = actionPaths()
             add("Open", #selector(openSelection))
-            add("Show in Finder", #selector(showInFinder(_:)))
-            menu.addItem(.separator())
-            add("Rename", #selector(renameSelection(_:)))
-            add("Duplicate", #selector(duplicateSelection(_:)))
-            add(Home.isFavorite(path(ofRow: r)?.0 ?? "") ? "Remove from Favorites" : "Add to Favorites", #selector(toggleFavorite(_:)))
-            if let (p, e) = path(ofRow: r), e.isFolder { _ = p; add("Pin to Quick access", #selector(pinSelection(_:))) }
-            menu.addItem(.separator())
-            add("Copy", #selector(copy(_:)))
-            add("Cut", #selector(cut(_:)))
-            add("Copy path", #selector(copyPath(_:)))
-            if !FileClipboard.fileURLs().isEmpty { add("Paste here", #selector(paste(_:))) }
-            menu.addItem(.separator())
-            add("Move to Trash", #selector(moveToTrash(_:)))
+            addSharedItems(to: menu, paths: paths, fromList: true)
+            if !FileClipboard.fileURLs().isEmpty {
+                let i = menu.items.firstIndex { $0.action == #selector(copyName(_:)) } ?? menu.items.count - 1
+                let paste = NSMenuItem(title: "Paste here", action: #selector(paste(_:)), keyEquivalent: "v")
+                paste.target = self
+                menu.insertItem(paste, at: i + 1)
+            }
         } else {
+            let here = atHome || model.path.isEmpty ? [] : [model.path]
             add("New Folder", #selector(newFolder(_:)))
             if !FileClipboard.fileURLs().isEmpty { add("Paste", #selector(paste(_:))) }
-            add("Copy path", #selector(copyPath(_:)))
-            add("Show in Finder", #selector(showInFinder(_:)))
+            menu.addItem(.separator())
+            if !here.isEmpty {
+                addItem(menu, "Get Info", #selector(getInfo(_:)), here, key: "i")
+                addItem(menu, "Copy path", #selector(copyPath(_:)), here, key: "c", mods: [.command, .option])
+                addItem(menu, "Open in Terminal", #selector(openInTerminal(_:)), here)
+                addItem(menu, "Show in Finder", #selector(showInFinder(_:)), here, key: "r", mods: [.command, .option])
+            }
+            menu.addItem(.separator())
+            let hidden = menu.addItem(withTitle: "Show hidden items", action: #selector(toggleHidden(_:)), keyEquivalent: ".")
+            hidden.keyEquivalentModifierMask = [.command, .shift]
+            hidden.target = self
+            hidden.state = model.showHidden ? .on : .off
         }
     }
 
     @objc func pinSelection(_ sender: Any?) {
-        for p in actionPaths() { Home.pin(p) }
+        for p in actionPaths(sender) { Home.pin(p) }
         flash("pinned to Quick access on Home")
         Feedback.shared.play(.clip)
     }

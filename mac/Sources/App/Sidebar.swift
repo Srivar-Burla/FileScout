@@ -3,7 +3,12 @@ import AppKit
 /// The tree's outline view, which reports when a drag leaves it.
 final class DropOutline: NSOutlineView {
     var onDragExit: (() -> Void)?
+    var onMenu: ((Int) -> NSMenu?)?
     override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragExit?() }
+    /// Right-click (or Control-click) on a folder in the tree: its menu.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onMenu?(row(at: convert(event.locationInWindow, from: nil)))
+    }
 }
 
 final class Node {
@@ -21,6 +26,7 @@ final class Node {
 /// node is expanded, on a background queue.
 final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     let outline = DropOutline()
+    var menuFor: ((String) -> NSMenu?)?
     /// Set by the window: what a drop on `folder` would do, and doing it.
     var dropOperation: ((NSDraggingInfo, String) -> NSDragOperation)?
     var onDrop: (([URL], String, NSDragOperation, @escaping () -> Void) -> Bool)?
@@ -59,6 +65,10 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         outline.registerForDraggedTypes([.fileURL])
         outline.draggingDestinationFeedbackStyle = .none
         outline.onDragExit = { [weak self] in self?.endDrag() }
+        outline.onMenu = { [weak self] r in
+            guard let self = self, r >= 0, let n = self.outline.item(atRow: r) as? Node, !n.isGroup else { return nil }
+            return self.menuFor?(n.path)
+        }
         plate.isHidden = true
         plate.wantsLayer = true
         plate.layer?.zPosition = -1

@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.5.2"
+let appVersion = "0.6"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -93,6 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Rename", #selector(MainWindowController.renameSelection(_:)), String(Character(UnicodeScalar(NSF2FunctionKey)!)), []),
             item("Duplicate", #selector(MainWindowController.duplicateSelection(_:)), "d", [.command, .shift]),
             item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .option]),
+            item("Get Info", #selector(MainWindowController.getInfo(_:)), "i"),
+            item("Quick Look", #selector(MainWindowController.quickLook(_:)), "y"),
+            item("Make Alias", #selector(MainWindowController.makeAlias(_:)), ""),
+            item("Compress", #selector(MainWindowController.compress(_:)), ""),
+            item("Open in Terminal", #selector(MainWindowController.openInTerminal(_:)), ""),
             .separator(),
             item("Move to Trash", #selector(MainWindowController.moveToTrash(_:)), String(Character(UnicodeScalar(NSBackspaceCharacter)!)), [.command]),
             item("Put Back", #selector(MainWindowController.putBackSelection(_:)), ""),
@@ -188,6 +193,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--figures"), i + 1 < CommandLin
     renderFigureSheet(to: CommandLine.arguments[i + 1])
     exit(0)
 }
+
+// Tooltips show sooner than macOS's default (about a second), so the top bar
+// explains itself while the pointer rests on it.
+UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 350])
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
-VERSION="0.5.2"
+VERSION="0.6"
 
 pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
@@ -39,7 +39,7 @@ ERR="${TMPDIR:-/tmp}/filescout-build-$$.txt"
 build_all() {
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScout \
     -o "$APP/Contents/MacOS/FileScout" "${CORE[@]}" Sources/App/*.swift \
-    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -lsqlite3 || return 1
+    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -framework Quartz -lsqlite3 || return 1
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScoutBench \
     -o "$DIR/filescout-bench" "${CORE[@]}" Sources/Bench/main.swift \
     -framework CoreServices -lsqlite3 || return 1
@@ -110,13 +110,24 @@ SIGN_KC="$SIGN_DIR/filescout-signing.keychain-db"
 SIGNED=""
 if [ -z "$FILESCOUT_ADHOC" ] && [ -f "$SIGN_KC" ] && [ -f "$SIGN_DIR/keychain-password" ]; then
   security unlock-keychain -p "$(cat "$SIGN_DIR/keychain-password")" "$SIGN_KC" 2>/dev/null
+  # codesign only finds identities in keychains on the search list, so the File Scout
+  # keychain joins the list for the moment of signing and the list is put back after.
+  KC_LIST=()
+  while IFS= read -r line; do
+    line="${line#"${line%%[![:space:]]*}"}"; line="${line#\"}"; line="${line%\"}"
+    [ -n "$line" ] && [ "$line" != "$SIGN_KC" ] && KC_LIST+=("$line")
+  done < <(security list-keychains -d user)
+  restore_kc() { security list-keychains -d user -s "${KC_LIST[@]}"; security lock-keychain "$SIGN_KC" 2>/dev/null; }
+  trap restore_kc EXIT
+  security list-keychains -d user -s "${KC_LIST[@]}" "$SIGN_KC"
   if codesign --force --keychain "$SIGN_KC" --sign "File Scout Local Signing" \
        --identifier local.linework.filescout "$APP" >/dev/null 2>&1; then
     SIGNED="File Scout Local Signing"
   else
     echo "(The File Scout certificate could not sign; using an ad-hoc signature instead.)"
   fi
-  security lock-keychain "$SIGN_KC" 2>/dev/null
+  restore_kc
+  trap - EXIT
 fi
 if [ -z "$SIGNED" ]; then
   codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"

@@ -87,7 +87,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
             b.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(rawValue: Float(250 + i)), for: .horizontal)
             steps.addArrangedSubview(b)
         }
-        toolTip = newPath
+        toolTip = "\(newPath)\nClick a step to go there. ⌘L to type or paste a path."
         if relay && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let buttons = steps.arrangedSubviews.compactMap { $0 as? StepButton }
             buttons.forEach { $0.dim = true }
@@ -111,7 +111,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         b.go = Home.key
         b.onClick = { [weak self] p in self?.onGo?(p) }
         steps.addArrangedSubview(b)
-        toolTip = "Home"
+        toolTip = "Home  ⇧⌘H\nQuick access, recent files, favorites and drives."
     }
 
     private var ghost: GhostStep?

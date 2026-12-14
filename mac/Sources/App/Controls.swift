@@ -113,7 +113,7 @@ class GhostButton: NSButton {
         isBordered = false
         setButtonType(.momentaryChange)
         toolTip = label
-        setAccessibilityLabel(label)
+        setAccessibilityLabel(label.components(separatedBy: "\n")[0].components(separatedBy: "  ")[0])
         focusRingType = .none
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: Theme.Size.controlSm + 6).isActive = true

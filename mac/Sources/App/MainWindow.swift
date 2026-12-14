@@ -1,9 +1,11 @@
 import AppKit
+import Quartz
 
 /// Table that opens the selection on Return and goes up a level on Command-Up.
 final class FileTable: NSTableView {
     var onOpen: (() -> Void)?
     var onUp: (() -> Void)?
+    var onSpace: (() -> Void)?
     var onDragExit: (() -> Void)?
     override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragExit?() }
     override func draggingEnded(_ sender: NSDraggingInfo) { super.draggingEnded(sender); onDragExit?() }
@@ -14,6 +16,7 @@ final class FileTable: NSTableView {
         case 125 where cmd: onOpen?()                            // Cmd-Down
         case 126 where cmd: onUp?()                              // Cmd-Up
         case 51 where !cmd: onUp?()                              // Backspace goes up, like Explorer
+        case 49 where !cmd: onSpace?()                           // Space: Quick Look, like Finder
         default: super.keyDown(with: event)
         }
     }
@@ -28,7 +31,8 @@ final class FileTable: NSTableView {
         let row = self.row(at: start)
         let nameCol = column(withIdentifier: .init("name"))
         let onName = row >= 0 && nameCol >= 0 && rect(ofColumn: nameCol).contains(start)
-        guard !onName, event.clickCount == 1, let window = window else { super.mouseDown(with: event); return }
+        // Control-click is a right-click: let AppKit show the menu.
+        guard !onName, event.clickCount == 1, !event.modifierFlags.contains(.control), let window = window else { super.mouseDown(with: event); return }
         let adding = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
         let base = adding ? selectedRowIndexes : IndexSet()
         window.makeFirstResponder(self)
@@ -82,8 +86,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let pathBar = PathBar()
     let mark = FigureView(.drawer)
     let speedBars = SpeedBars()
-    let copyPathButton = GhostButton(.copy, "Copy path")
-    let settingsButton = GhostButton(.sliders, "Sounds, haptics and help")
+    let copyPathButton = GhostButton(.copy, "Copy path  ⌥⌘C\nCopy the path of the selected items, or of this folder. Paste a path into the path bar to go there.")
+    let settingsButton = GhostButton(.sliders, "Settings\nSounds, haptics, and the guide to File Scout (⌘?).")
     private lazy var settingsPopover: NSPopover = {
         let p = NSPopover()
         p.behavior = .transient
@@ -95,16 +99,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     var renameAfterChange: String?
     var renaming: String?
     var lastTrashed: [String: String] = [:]
-    let newFolderButton = GhostButton(.newFolder, "New folder (⇧⌘N)")
+    var quickLookURLs: [URL] = []
+
+    // Quick Look: the window controller drives the shared preview panel.
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = self }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil }
+    let newFolderButton = GhostButton(.newFolder, "New folder  ⇧⌘N\nMake a folder here and name it straight away.")
     let statusLeft = NSTextField(labelWithString: "")
     let statusRight = NSTextField(labelWithString: "")
     /// The read-out: what just happened or what the pointer is on, in a few mono
     /// words where the eye already is. It replaces toasts.
     let caption = NSTextField(labelWithString: "")
     private var hoverRow = -1
-    let backButton = HoldButton(.back, "Back (hold for history)")
-    let forwardButton = GhostButton(.forward, "Forward")
-    let upButton = GhostButton(.up, "Enclosing folder")
+    let backButton = HoldButton(.back, "Back  ⌘[\nGo to the folder you were in before. Hold (or ⌥⌘[) to see every step back.")
+    let forwardButton = GhostButton(.forward, "Forward  ⌘]\nGo forward again after going back.")
+    let upButton = GhostButton(.up, "Enclosing folder  ⌘↑\nGo up to the folder that holds this one.")
     let homeView = HomeView()
     /// Showing the Home page rather than a folder (the model keeps the home
     /// folder open underneath, so search there covers the whole home folder).
@@ -183,6 +193,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         homeView.onDrop = { [weak self] urls, folder, op in self?.drop(urls, into: folder, operation: op) {} }
         copyPathButton.target = self; copyPathButton.action = #selector(copyPathButtonTapped)
         searchField.placeholder = "Search this folder"
+        searchField.toolTip = "Search  ⌘F\nFind files by name in this folder and everything inside it. Esc clears."
+        pathBar.toolTip = "Path  ⌘L\nClick a step to go there. Click the empty space, or press ⌘L, to type or paste a path."
         searchField.onChange = { [weak self] _ in self?.searchChanged() }
         searchField.onCancel = { [weak self] in
             guard let self = self else { return }
@@ -254,6 +266,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         sidebar.onDrop = { [weak self] urls, folder, op, done in self?.drop(urls, into: folder, operation: op, landed: done) ?? false }
         sidebar.dropOperation = { [weak self] info, folder in self?.dropOperation(info, into: folder) ?? [] }
         table.onUp = { [weak self] in self?.goUp() }
+        table.onSpace = { [weak self] in self?.quickLook(nil) }
+        sidebar.menuFor = { [weak self] p in self?.treeMenu(for: p) }
+        homeView.extendMenu = { [weak self] m, p in self?.extendHomeMenu(m, p) }
         table.onGather = { Feedback.shared.play(.hover) }
         table.autosaveName = "FileScoutColumns"
         table.autosaveTableColumns = true
@@ -392,7 +407,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         if show { emptyState.isHidden = true }
     }
 
-    private func openFromHome(_ p: String) {
+    func openFromHome(_ p: String) {
         var isDir: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: p, isDirectory: &isDir)
         if exists && isDir.boolValue && !["app", "bundle", "pkg"].contains((p as NSString).pathExtension) {
@@ -415,7 +430,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     /// Command-D: stars the selected items for Home's Favorites, or unstars them.
     @objc func toggleFavorite(_ sender: Any?) {
-        let paths = selectedPaths()
+        let paths = payload(sender)?.paths ?? selectedPaths()
         guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
         let starred = Home.toggleFavorites(paths)
         Feedback.shared.play(.clip)
@@ -653,7 +668,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc func copy(_ sender: Any?) {
-        let paths = selectedPaths()
+        let paths = payload(sender)?.paths ?? selectedPaths()
         guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
         FileClipboard.copy(paths)
         Feedback.shared.play(.clip)
@@ -667,7 +682,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc func cut(_ sender: Any?) {
-        let paths = selectedPaths()
+        let paths = payload(sender)?.paths ?? selectedPaths()
         guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
         FileClipboard.copy(paths, cut: true)
         Feedback.shared.play(.clip)
@@ -676,7 +691,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc func copyPath(_ sender: Any?) {
-        let paths = selectedPaths()
+        let paths = payload(sender)?.paths ?? selectedPaths()
         let list = paths.isEmpty ? [model.path] : paths
         FileClipboard.copyPaths(list)
         flash(list.count == 1 ? "copied path \(list[0])" : "copied \(list.count) paths")
@@ -724,7 +739,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if payload(item) != nil { return true }          // right-click items carry their own paths
         switch item.action {
+        case #selector(quickLook(_:)), #selector(compress(_:)), #selector(makeAlias(_:)), #selector(copyName(_:)):
+            return table.selectedRow >= 0 && !tableScroll.isHidden
         case #selector(toggleSounds(_:)): item.state = Feedback.shared.soundsOn ? .on : .off; return true
         case #selector(toggleHaptics(_:)): item.state = Feedback.shared.hapticsOn ? .on : .off; return true
         case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
