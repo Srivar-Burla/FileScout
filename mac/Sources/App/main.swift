@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.6"
+let appVersion = "0.6.1"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         main.go(to: start)
         main.window?.makeFirstResponder(main.table)
+        if args.contains("--sync-check") { main.runSyncCheck() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }

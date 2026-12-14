@@ -17,6 +17,7 @@ final class Node {
     let isGroup: Bool
     var children: [Node]?
     var loading = false
+    var waiters: [() -> Void] = []     // walks waiting for this node's subfolders
     init(path: String, name: String, isGroup: Bool = false, children: [Node]? = nil) {
         self.path = path; self.name = name; self.isGroup = isGroup; self.children = children
     }
@@ -107,43 +108,117 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
 
     private func load(_ node: Node, then: (() -> Void)? = nil) {
         if node.children != nil { then?(); return }
+        // Already reading: wait for it rather than dropping the walk (a tree click
+        // and the list's go(to:) both reveal the same folder at once).
+        if let t = then { node.waiters.append(t) }
         if node.loading { return }
         node.loading = true
-        let path = node.path
-        queue.async { [weak self] in
+        read(node.path) { [weak self] names in
+            guard let self = self else { return }
+            node.children = self.merge(names, into: node)
+            node.loading = false
+            self.outline.reloadItem(node, reloadChildren: true)
+            self.placePlate(animated: false)
+            let w = node.waiters; node.waiters = []
+            w.forEach { $0() }
+        }
+    }
+
+    /// Subfolder names of `path`, read off the main thread, sorted, bundles left out.
+    private func read(_ path: String, then: @escaping ([String]) -> Void) {
+        queue.async {
             var names = [Entry]()
             _ = try? DirReader.read(path: path, foldersOnly: true, includeHidden: false) { names.append(contentsOf: $0) }
             // Bundles (Something.app) are files to people; keep them out of the tree.
             names = names.filter { e in let x = e.fileExtension; return x != "app" && x != "bundle" && x != "photoslibrary" }
             SortOrder().sort(&names)
-            DispatchQueue.main.async {
+            let out = names.map { $0.name }
+            DispatchQueue.main.async { then(out) }
+        }
+    }
+
+    /// New child nodes for `names`, keeping the nodes (and so the expansion) of
+    /// folders that were already there.
+    private func merge(_ names: [String], into node: Node) -> [Node] {
+        let base = node.path == "/" ? "/" : node.path + "/"
+        var old: [String: Node] = [:]
+        for c in node.children ?? [] { old[c.name] = c }
+        return names.map { old[$0] ?? Node(path: base + $0, name: $0) }
+    }
+
+    /// Every loaded node showing `path` (a folder can sit under Home and under Documents).
+    private func loadedNodes(for path: String) -> [Node] {
+        var out: [Node] = []
+        func visit(_ n: Node) {
+            if n.path == path && !n.isGroup { out.append(n) }
+            guard n.isGroup || path == n.path || path.hasPrefix(n.path == "/" ? "/" : n.path + "/") || n.path.isEmpty else { return }
+            for c in n.children ?? [] { visit(c) }
+        }
+        groups.forEach(visit)
+        return out
+    }
+
+    /// The list saw files change in `path`: re-read its subfolders wherever the tree
+    /// shows it, so new, renamed and removed folders appear there too.
+    func refresh(_ path: String) {
+        for node in loadedNodes(for: path) where node.children != nil && !node.loading {
+            read(path) { [weak self] names in
                 guard let self = self else { return }
-                let base = path == "/" ? "/" : path + "/"
-                node.children = names.map { Node(path: base + $0.name, name: $0.name) }
-                node.loading = false
+                let before = node.children?.map { $0.name } ?? []
+                guard before != names else { return }
+                let selected = self.outline.item(atRow: self.outline.selectedRow) as? Node
+                node.children = self.merge(names, into: node)
+                self.revealing = true
                 self.outline.reloadItem(node, reloadChildren: true)
+                if let sel = selected { let r = self.outline.row(forItem: sel); if r >= 0 { self.outline.selectRowIndexes([r], byExtendingSelection: false) } }
+                self.revealing = false
                 self.placePlate(animated: false)
-                then?()
             }
         }
     }
 
-    /// Selects `path` in the tree, expanding and loading its ancestors as needed,
-    /// and opens the folder itself so its subfolders show: the tree follows the list.
+    /// The folder selected in the tree, for the sync self-check.
+    var selectedPath: String? { (outline.item(atRow: outline.selectedRow) as? Node)?.path }
+
+    /// Picks `path` in the tree the way a click does (self-check only): the first
+    /// loaded row showing it.
+    func pickForCheck(_ path: String) -> Bool {
+        for r in 0..<outline.numberOfRows {
+            if let n = outline.item(atRow: r) as? Node, !n.isGroup, n.path == path {
+                outline.selectRowIndexes([r], byExtendingSelection: false)
+                return true
+            }
+        }
+        return false
+    }
+
     func reveal(_ path: String) {
         walkGeneration &+= 1
         let gen = walkGeneration
-        let roots = groups.flatMap { $0.children ?? [] }
-        guard let root = roots.filter({ path == $0.path || path.hasPrefix($0.path == "/" ? "/" : $0.path + "/") })
-                .max(by: { $0.path.count < $1.path.count }) else {
-            revealing = true; outline.deselectAll(nil); revealing = false; return
+        // Already selected (the person clicked it in the tree): keep that row, so
+        // the selection never jumps to the same folder in another branch.
+        if let sel = outline.item(atRow: outline.selectedRow) as? Node, sel.path == path {
+            open(sel, gen: gen)
+            return
         }
-        walk(from: root, to: path, gen: gen)
+        let roots = groups.flatMap { $0.children ?? [] }
+        func under(_ r: Node, _ p: String) -> Bool { p == r.path || p.hasPrefix(r.path == "/" ? "/" : r.path + "/") }
+        // A branch already open that holds the path wins over a deeper root, so
+        // going up and down stays in the branch the person is using.
+        let candidates = roots.filter { under($0, path) }
+        var top = outline.item(atRow: outline.selectedRow) as? Node
+        while let t = top, let up = outline.parent(forItem: t) as? Node, !up.isGroup { top = up }
+        let inBranch = top.flatMap { t in candidates.first { $0 === t } }
+        let exact = candidates.first { $0.path == path }     // a place of its own (Trash, Downloads…) wins
+        guard let root = exact ?? inBranch ?? candidates.max(by: { $0.path.count < $1.path.count }) else {
+            revealing = true; outline.deselectAll(nil); revealing = false; placePlate(animated: true); return
+        }
+        walk(from: root, to: path, gen: gen, retried: false)
     }
 
     private var walkGeneration = 0
 
-    private func walk(from node: Node, to path: String, gen: Int) {
+    private func walk(from node: Node, to path: String, gen: Int, retried: Bool) {
         guard gen == walkGeneration else { return }   // a newer navigation took over
         if node.path == path {
             select(node)
@@ -157,7 +232,15 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
             let rest = path.dropFirst(prefix.count)
             let next = rest.split(separator: "/").first.map(String.init) ?? ""
             if let child = node.children?.first(where: { $0.name == next }) {
-                self.walk(from: child, to: path, gen: gen)
+                self.walk(from: child, to: path, gen: gen, retried: false)
+            } else if !retried {
+                // Not in what the tree read earlier: the folder may be new. Read again once.
+                self.read(node.path) { names in
+                    guard gen == self.walkGeneration else { return }
+                    node.children = self.merge(names, into: node)
+                    self.outline.reloadItem(node, reloadChildren: true)
+                    self.walk(from: node, to: path, gen: gen, retried: true)
+                }
             } else {
                 self.select(node)   // hidden folder or bundle: stop at the nearest one shown
             }

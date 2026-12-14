@@ -352,8 +352,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func go(to path: String, recordHistory: Bool = true) {
         if path == Home.key { showHome(recordHistory: recordHistory); return }
-        let p = (path as NSString).standardizingPath
-        if p == model.path && !searching && !atHome { return }
+        // One spelling of each place: links resolved (~/Google Drive opens the cloud
+        // folder itself), so the path bar, the list and the tree all name the same folder.
+        let p = (path as NSString).standardizingPath.isEmpty ? path : URL(fileURLWithPath: (path as NSString).standardizingPath).resolvingSymlinksInPath().path
+        if p == model.path && !searching && !atHome { sidebar.reveal(p); return }
         if recordHistory && !currentKey.isEmpty { back.append(currentKey); forward.removeAll() }
         atHome = false
         endSearch(clearField: true)
@@ -788,6 +790,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private func modelUpdated(_ u: FolderModel.Update) {
         defer { updateEmptyState() }
         if case .failed(let msg) = u { lastError = msg }
+        if case .changed = u { sidebar.refresh(model.path) }    // new or renamed folders show in the tree too
         guard !searching else {
             if case .finished = u { /* folder finished in background while searching */ }
             return

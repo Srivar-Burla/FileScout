@@ -1,0 +1,79 @@
+import AppKit
+
+/// `FileScout --sync-check`: walks every way of moving around (tree clicks, list
+/// opens, typed and pasted paths, links, back, forward, up, Home, Trash, a folder
+/// made after the tree read its parent) and checks after each that the path bar,
+/// the list and the tree all show the same place. Works in a scratch folder it
+/// makes in your home folder and removes afterwards. Exit 0 when all agree.
+extension MainWindowController {
+
+    private struct Step { let name: String; let act: () -> Void; let expect: () -> String }
+
+    func runSyncCheck() {
+        let fm = FileManager.default
+        let box = NSHomeDirectory() + "/File Scout sync check"
+        try? fm.removeItem(atPath: box)
+        for d in ["a/b/c", "a/d", "e"] { try? fm.createDirectory(atPath: box + "/" + d, withIntermediateDirectories: true) }
+        try? fm.createSymbolicLink(atPath: box + "/link to b", withDestinationPath: box + "/a/b")
+        let trash = MainWindowController.trashPath
+        let home = NSHomeDirectory()
+
+        var steps: [Step] = [
+            Step(name: "Home page", act: { self.go(to: Home.key) }, expect: { Home.key }),
+            Step(name: "tree click: home folder", act: { _ = self.sidebar.pickForCheck(home) }, expect: { home }),
+            Step(name: "list open: scratch folder", act: { self.go(to: box) }, expect: { box }),
+            Step(name: "list open: a", act: { self.go(to: box + "/a") }, expect: { box + "/a" }),
+            Step(name: "tree click: a/b (in the open branch)", act: { _ = self.sidebar.pickForCheck(box + "/a/b") }, expect: { box + "/a/b" }),
+            Step(name: "typed path: a/b/c", act: { self.goToPath(box + "/a/b/c") }, expect: { box + "/a/b/c" }),
+            Step(name: "up", act: { self.goUp() }, expect: { box + "/a/b" }),
+            Step(name: "back", act: { self.goBack() }, expect: { box + "/a/b/c" }),
+            Step(name: "forward", act: { self.goForward() }, expect: { box + "/a/b" }),
+            Step(name: "pasted path with ~", act: { self.goToPath("~/File Scout sync check/a/d") }, expect: { box + "/a/d" }),
+            Step(name: "link opens its folder", act: { self.goToPath(box + "/link to b") }, expect: { box + "/a/b" }),
+            Step(name: "folder made after the tree read its parent", act: {
+                try? fm.createDirectory(atPath: box + "/a/new one", withIntermediateDirectories: false)
+                self.go(to: box + "/a/new one")
+            }, expect: { box + "/a/new one" }),
+            Step(name: "Home page again", act: { self.go(to: Home.key) }, expect: { Home.key }),
+            Step(name: "back from Home", act: { self.goBack() }, expect: { box + "/a/new one" }),
+            Step(name: "Trash", act: { self.go(to: trash) }, expect: { trash }),
+            Step(name: "path bar step: scratch folder", act: { self.pathBar.onGo?(box) }, expect: { box }),
+            Step(name: "path bar Home", act: { self.pathBar.onGo?(Home.key) }, expect: { Home.key }),
+        ]
+        var failed = 0
+        let total = steps.count
+        func next() {
+            guard !steps.isEmpty else {
+                try? fm.removeItem(atPath: box)
+                print(failed == 0 ? "sync-check: all \(total) steps agree" : "sync-check: \(failed) step(s) out of sync")
+                fflush(stdout)
+                exit(failed == 0 ? 0 : 1)
+            }
+            let s = steps.removeFirst()
+            s.act()
+            let started = Date()
+            func poll() {
+                let want = s.expect()
+                let listAt = self.atHome ? Home.key : self.model.path
+                let bar = self.pathBar.path
+                let tree = self.sidebar.selectedPath ?? "(nothing)"
+                let ok = listAt == want && bar == want && tree == want
+                if ok || Date().timeIntervalSince(started) > 3 {
+                    let ms = Int(Date().timeIntervalSince(started) * 1000)
+                    if ok {
+                        print("PASS  \(s.name)  (\(ms) ms)")
+                    } else {
+                        failed += 1
+                        print("FAIL  \(s.name): want \(want)\n      list \(listAt)\n      path bar \(bar)\n      tree \(tree)")
+                    }
+                    fflush(stdout)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { next() }
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll() }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { next() }
+    }
+}
