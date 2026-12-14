@@ -1,0 +1,198 @@
+import AppKit
+
+/// "How to use File Scout": a Linework guide in its own window, opened from the
+/// Help menu (File Scout Help, Keyboard Shortcuts ⌘/) and from Home's tips card.
+final class HelpWindow: NSWindowController {
+    static let shared = HelpWindow()
+    private let text = NSTextView()
+    private var shortcutsRange = NSRange(location: 0, length: 0)
+
+    private init() {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 720),
+                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        win.title = "File Scout Help"
+        win.backgroundColor = Theme.bg
+        win.minSize = NSSize(width: 460, height: 360)
+        win.setFrameAutosaveName("FileScoutHelp")
+        if win.frame.origin == .zero { win.center() }
+        super.init(window: win)
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.bg
+        text.isEditable = false
+        text.isSelectable = true
+        text.drawsBackground = true
+        text.backgroundColor = Theme.bg
+        text.textContainerInset = NSSize(width: 36, height: 32)
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        scroll.documentView = text
+        win.contentView = scroll
+        text.textStorage?.setAttributedString(build())
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(shortcuts: Bool = false) {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        let target = shortcuts ? shortcutsRange : NSRange(location: 0, length: 0)
+        text.scrollRangeToVisible(target)
+        if shortcuts, let clip = text.enclosingScrollView?.contentView, let lm = text.layoutManager, let tc = text.textContainer {
+            // Put the Shortcuts heading at the top rather than just in view.
+            let glyphs = lm.glyphRange(forCharacterRange: target, actualCharacterRange: nil)
+            let r = lm.boundingRect(forGlyphRange: glyphs, in: tc)
+            clip.scroll(to: NSPoint(x: 0, y: max(0, r.minY + text.textContainerInset.height - 8)))
+            text.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+    }
+
+    // MARK: the guide
+
+    private func build() -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 8
+        let body: [NSAttributedString.Key: Any] = [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted, .paragraphStyle: para]
+        let strong: [NSAttributedString.Key: Any] = [.font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink, .paragraphStyle: para]
+        func title(_ s: String) {
+            let p = NSMutableParagraphStyle(); p.paragraphSpacing = 6
+            let t = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(22, medium: true), .foregroundColor: Theme.ink, .paragraphStyle: p])
+            t.append(NSAttributedString(string: s + "\n", attributes: [.font: Theme.serifItalic(25), .foregroundColor: Theme.ink, .paragraphStyle: p]))
+            out.append(t)
+        }
+        func heading(_ s: String) {
+            let p = NSMutableParagraphStyle(); p.paragraphSpacingBefore = 18; p.paragraphSpacing = 6
+            out.append(NSAttributedString(string: s + "\n", attributes: [.font: Theme.sans(15, medium: true), .foregroundColor: Theme.ink, .paragraphStyle: p]))
+        }
+        func line(_ lead: String, _ rest: String) {
+            out.append(NSAttributedString(string: lead, attributes: strong))
+            out.append(NSAttributedString(string: (lead.isEmpty ? "" : " ") + rest + "\n", attributes: body))
+        }
+        func keys(_ rows: [(String, String)]) {
+            let p = NSMutableParagraphStyle()
+            p.tabStops = [NSTextTab(textAlignment: .left, location: 130)]
+            p.headIndent = 130
+            p.lineSpacing = 2; p.paragraphSpacing = 4
+            for (k, what) in rows {
+                out.append(NSAttributedString(string: k + "\t", attributes: [.font: Theme.mono(12), .foregroundColor: Theme.ink, .paragraphStyle: p]))
+                out.append(NSAttributedString(string: what + "\n", attributes: [.font: Theme.sans(13), .foregroundColor: Theme.inkMuted, .paragraphStyle: p]))
+            }
+        }
+
+        title("Scout")
+        out.append(NSAttributedString(string: "A fast file explorer: a folder tree on the left, the folder's files on the right, and a Home page to start from. Version \(appVersion).\n", attributes: body))
+
+        heading("Home")
+        line("Quick access tiles", "open your main folders. Drop files on a tile to move them there. Right-click a tile to unpin it; right-click a folder under Recent or Favorites to pin it.")
+        line("Recent", "lists files you used in the last week. Favorites lists what you starred with ⌘D.")
+        line("Drives", "shows each disk with its free space, and your cloud drives.")
+        line("", "Press ⇧⌘H to come back to Home from anywhere.")
+
+        heading("Moving around")
+        line("The tree and the list follow each other.", "Pick a folder in the tree and it opens on the right; open a folder on the right and the tree follows.")
+        line("Paste a path to go there.", "Copy any path (from Terminal, a message, anywhere) and press ⌘V in File Scout, or click the path bar and paste. A file opens its folder with the file selected.")
+        line("Hold Back for history.", "Click Back to go back one folder. Press and hold it to see a stack of the folders you came through; slide down to pick one and let go to jump there. ⌥⌘[ opens the same stack for the keyboard (arrows, Return, Esc).")
+        line("Look before you open.", "Rest the pointer on a folder in the list: its place in the tree is outlined and the path bar shows where a double-click would take you.")
+
+        heading("Files")
+        line("Copy, cut and paste", "work like Finder and Windows: ⌘C and ⌘V copy, ⌘X then ⌘V moves. Cut files stay dashed until they are pasted. ⌥⌘C copies just the path.")
+        line("Drag onto folders.", "Drag files onto a folder in the list, the tree or a Home tile. Resting on a folder springs it open after a moment (a small ring fills), so you can go deeper before letting go. Hold ⌥ to copy instead of move. Across drives, files are copied.")
+        line("New Folder", "is ⇧⌘N, the folder-plus button in the top bar, or right-click on empty space. Type its name and press Return.")
+        line("Rename", "with F2 or right-click › Rename; Duplicate is ⇧⌘D; Show in Finder is ⌥⌘R. Right-click any file for the full list.")
+        line("Move to Trash", "is ⌘⌫, and ⌘Z puts it back. The Trash is in the tree under Places: Put Back works for anything File Scout moved there, and Empty Trash asks before erasing anything. Seeing inside the Trash needs Full Disk Access (Help › Open Full Disk Access Settings).")
+        line("Select several", "by dragging a rectangle from empty space or from the Date, Size or Kind columns (dragging on a name moves the files instead). Shift-click selects a range, Command-click adds one; hold either while dragging the rectangle to add to what is already selected. The status bar shows how many are selected and their total size.")
+        line("Favorites:", "select files or folders and press ⌘D to star them for Home. ⌘D again unstars them.")
+        line("Search", "starts as you type in the search box (⌘F) and covers this folder and everything inside it. On Home it covers your whole home folder.")
+
+        heading("Cloud drives")
+        line("", "iCloud Drive and drives from apps like Google Drive, OneDrive, Dropbox and Box show up by themselves, under Cloud in the tree and on Home, once their Mac app is installed and signed in. No account or setup is needed in File Scout.")
+
+        heading("Sounds and haptics")
+        line("Turn them on or off", "with the settings button (two sliders) in the top bar, next to Copy path, or in the Mac menu bar at the top of the screen: View › Sounds and View › Haptics. Haptics start on and sounds start off.")
+        line("Haptics", "need a Force Touch trackpad, with \u{201C}Force Click and haptic feedback\u{201D} on in System Settings › Trackpad. You feel them while your finger is on the trackpad: a light tick as the pointer moves onto each file or folder, holding Back, picking a folder from the history stack, dragging onto a folder, and dropping.")
+        line("Sounds", "are short and quiet: a soft tap as the pointer moves onto a file or folder; in the tree a light click when you pick a folder, a rising chirp as one opens and a falling one as it closes, and a low knock for the Places, Cloud and Drives sections; a drop, a folder springing open, copy and paste, a jump back, and a low tone when something can't be done. They also follow System Settings › Sound › \u{201C}Play user interface sound effects\u{201D}.")
+
+        heading("The status bar")
+        line("", "The words at the bottom say what just happened or what the pointer is on: \u{201C}copied 3\u{201D}, \u{201C}moved report.pdf → Documents\u{201D}. The small bars show how fast recent folders opened.")
+
+        shortcutsRange = NSRange(location: out.length, length: 9)
+        heading("Shortcuts")
+        keys([
+            ("⇧⌘H", "Home"), ("⌥⇧⌘H", "Your home folder"),
+            ("⌘[  ⌘]", "Back, forward"), ("⌥⌘[", "Back history stack"), ("⌘↑  ⌫", "Enclosing folder"),
+            ("⌘↓  Return", "Open"), ("⌘L  ⇧⌘G", "Type or paste a path"), ("⌘F", "Search"),
+            ("⌘C  ⌘X  ⌘V", "Copy, cut, paste files"), ("⌥⌘C", "Copy path"), ("⌥⌘V", "Move the copied files here"),
+            ("⌘D", "Add to (or remove from) Favorites"), ("⌘A", "Select all"),
+            ("⇧⌘N", "New folder"), ("F2", "Rename"), ("⇧⌘D", "Duplicate"), ("⌥⌘R", "Show in Finder"),
+            ("⌘⌫", "Move to Trash"), ("⌘Z", "Put back what was just trashed"), ("⇧⌘⌫", "Empty Trash"),
+            ("⇧⌘.", "Show hidden files (Shift, Command, full stop)"), ("⌘R", "Reload"), ("⌘/", "This guide, at Shortcuts"),
+            ("⌥ while dragging", "Copy instead of move"),
+        ])
+        return out
+    }
+}
+
+/// The top bar's settings button opens this: switches for sounds and haptics
+/// (the same as View › Sounds and View › Haptics) and the way to the guide.
+final class SettingsPanel: NSViewController {
+    private let sounds = NSSwitch(), haptics = NSSwitch()
+
+    override func loadView() {
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 196))
+        func label(_ t: String, _ sub: String) -> NSStackView {
+            let a = NSTextField(labelWithString: t); a.font = Theme.sans(13, medium: true); a.textColor = Theme.ink
+            let b = NSTextField(wrappingLabelWithString: sub); b.font = Theme.sans(12); b.textColor = Theme.inkMuted
+            b.preferredMaxLayoutWidth = 200
+            let s = NSStackView(views: [a, b]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 2
+            return s
+        }
+        func row(_ l: NSStackView, _ sw: NSSwitch) -> NSStackView {
+            let r = NSStackView(views: [l, NSView(), sw]); r.orientation = .horizontal; r.alignment = .top
+            return r
+        }
+        sounds.target = self; sounds.action = #selector(flip(_:))
+        haptics.target = self; haptics.action = #selector(flip(_:))
+        let guide = NSButton(title: "", target: self, action: #selector(openGuide))
+        guide.isBordered = false
+        guide.attributedTitle = NSAttributedString(string: "How to use File Scout  ⌘?", attributes: [
+            .font: Theme.sans(13, medium: true), .foregroundColor: Theme.ink,
+            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.line])
+        let stack = NSStackView(views: [
+            row(label("Sounds", "Short, quiet sounds for drops, copy and paste. Also follows your Mac's sound effects setting."), sounds),
+            row(label("Haptics", "Felt on a Force Touch trackpad while holding Back or dragging files."), haptics),
+            guide,
+        ])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = Theme.Space.s4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: Theme.Space.s4),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -Theme.Space.s4),
+            stack.topAnchor.constraint(equalTo: v.topAnchor, constant: Theme.Space.s4),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -Theme.Space.s4),
+            stack.arrangedSubviews[0].widthAnchor.constraint(equalTo: stack.widthAnchor),
+            stack.arrangedSubviews[1].widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        view = v
+        sync()
+    }
+
+    func sync() {
+        guard isViewLoaded else { return }
+        sounds.state = Feedback.shared.soundsOn ? .on : .off
+        haptics.state = Feedback.shared.hapticsOn ? .on : .off
+    }
+
+    @objc private func flip(_ sender: NSSwitch) {
+        if sender === sounds {
+            Feedback.shared.soundsOn = sender.state == .on
+            if Feedback.shared.soundsOn { Feedback.shared.preview() }
+        } else {
+            Feedback.shared.hapticsOn = sender.state == .on
+            if Feedback.shared.hapticsOn { Feedback.shared.play(.spring) }
+        }
+    }
+    @objc private func openGuide() { HelpWindow.shared.show() }
+}

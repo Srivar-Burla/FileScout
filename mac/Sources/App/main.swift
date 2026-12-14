@@ -1,11 +1,12 @@
 import AppKit
 
-let appVersion = "0.1"
+let appVersion = "0.6.7"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        Theme.registerFonts()
         buildMenu()
         let args = CommandLine.arguments
         main = MainWindowController()
@@ -13,18 +14,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.index = try? NameIndex(file: support + "/File Scout/names.sqlite")
         main.index?.watchAll()
 
-        var start = NSHomeDirectory()
+        var start = Home.key       // the Home page, unless a folder was asked for
         if let i = args.firstIndex(of: "--measure"), i + 1 < args.count {
             main.measure = true
             start = args[i + 1]
         } else if args.count > 1, !args[1].hasPrefix("-"), FileManager.default.fileExists(atPath: args[1]) {
             start = args[1]
         }
+        // Debug helpers: --appearance light|dark, --snapshot out.png (renders the
+        // window's own views to a PNG, no screen recording needed), --dump-layout.
+        if let i = args.firstIndex(of: "--write-sounds"), i + 1 < args.count {
+            Feedback.writeSounds(to: args[i + 1]); exit(0)
+        }
+        if let i = args.firstIndex(of: "--appearance"), i + 1 < args.count {
+            NSApp.appearance = NSAppearance(named: args[i + 1] == "dark" ? .darkAqua : .aqua)
+        }
+        let snapshot = args.firstIndex(of: "--snapshot").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        let dump = args.contains("--dump-layout")
+        if snapshot != nil || dump {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self = self, let win = self.main.window, let content = win.contentView else { return }
+                if dump {
+                    print("window frame=\(win.frame) fullscreen=\(win.styleMask.contains(.fullScreen)) contentLayoutRect=\(win.contentLayoutRect)")
+                    func walk(_ v: NSView, _ depth: Int) {
+                        let pad = String(repeating: "  ", count: depth)
+                        var extra = ""
+                        if let t = v as? NSTextField { extra = " text=\"\(t.stringValue)\"" }
+                        print("\(pad)\(type(of: v)) frame=\(v.frame) hidden=\(v.isHidden) alpha=\(v.alphaValue) ambiguous=\(v.hasAmbiguousLayout)\(extra)")
+                        if depth < 6 && !(v is NSTableView) { v.subviews.forEach { walk($0, depth + 1) } }
+                    }
+                    walk(win.contentView!.superview ?? content, 0)
+                }
+                if let out = snapshot, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                    content.cacheDisplay(in: content.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    print("snapshot=\(out)")
+                }
+                fflush(stdout)
+                NSApp.terminate(nil)
+            }
+        }
         main.showWindow(nil)
         main.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         main.go(to: start)
         main.window?.makeFirstResponder(main.table)
+        if args.contains("--sync-check") { main.runSyncCheck() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
@@ -53,35 +88,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         menu("File", [
             item("Open", #selector(MainWindowController.openSelection), down),
+            item("New Folder", #selector(MainWindowController.newFolder(_:)), "n", [.command, .shift]),
             item("Find", #selector(MainWindowController.focusSearch), "f"),
             .separator(),
-            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+            item("Rename", #selector(MainWindowController.renameSelection(_:)), String(Character(UnicodeScalar(NSF2FunctionKey)!)), []),
+            item("Duplicate", #selector(MainWindowController.duplicateSelection(_:)), "d", [.command, .shift]),
+            item("Show in Finder", #selector(MainWindowController.showInFinder(_:)), "r", [.command, .option]),
+            item("Get Info", #selector(MainWindowController.getInfo(_:)), "i"),
+            item("Quick Look", #selector(MainWindowController.quickLook(_:)), "y"),
+            item("Make Alias", #selector(MainWindowController.makeAlias(_:)), ""),
+            item("Compress", #selector(MainWindowController.compress(_:)), ""),
+            item("Open in Terminal", #selector(MainWindowController.openInTerminal(_:)), ""),
+            .separator(),
+            item("Move to Trash", #selector(MainWindowController.moveToTrash(_:)), String(Character(UnicodeScalar(NSBackspaceCharacter)!)), [.command]),
+            item("Put Back", #selector(MainWindowController.putBackSelection(_:)), ""),
+            item("Empty Trash…", #selector(MainWindowController.emptyTrash(_:)), String(Character(UnicodeScalar(NSBackspaceCharacter)!)), [.command, .shift]),
+            .separator(),
+            item("Close window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
+            item("Undo Move to Trash", #selector(MainWindowController.undoTrash(_:)), "z"),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Copy path", #selector(MainWindowController.copyPath(_:)), "c", [.command, .option]),
+            item("Add to Favorites", #selector(MainWindowController.toggleFavorite(_:)), "d"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
-            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            item("Move item here", #selector(MainWindowController.pasteMove(_:)), "v", [.command, .option]),
+            .separator(),
+            item("Select all", #selector(NSText.selectAll(_:)), "a"),
         ])
         menu("View", [
-            item("Show Hidden Files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
+            item("Show hidden files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
             item("Reload", #selector(MainWindowController.reload), "r"),
+            .separator(),
+            item("Sounds", #selector(MainWindowController.toggleSounds(_:)), ""),
+            item("Haptics", #selector(MainWindowController.toggleHaptics(_:)), ""),
         ])
         menu("Go", [
             item("Back", #selector(MainWindowController.goBack), "["),
+            item("Back history…", #selector(MainWindowController.showBackHistory(_:)), "[", [.command, .option]),
             item("Forward", #selector(MainWindowController.goForward), "]"),
-            item("Enclosing Folder", #selector(MainWindowController.goUp), up),
-            item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),
+            item("Enclosing folder", #selector(MainWindowController.goUp), up),
+            item("Home", #selector(MainWindowController.goHomePage), "h", [.command, .shift]),
+            item("Home folder", #selector(MainWindowController.goHome), "h", [.command, .option, .shift]),
+            .separator(),
+            item("Go to path…", #selector(MainWindowController.editPath(_:)), "l"),
+            item("Go to folder…", #selector(MainWindowController.editPath(_:)), "g", [.command, .shift]),
+        ])
+        menu("Help", [
+            item("File Scout Help", #selector(showHelp), "?"),
+            item("Keyboard Shortcuts", #selector(showShortcuts), "/"),
+            .separator(),
+            item("Open Full Disk Access Settings", #selector(MainWindowController.openPrivacySettings(_:)), ""),
         ])
         NSApp.mainMenu = bar
     }
 
+    @objc func showHelp() { HelpWindow.shared.show() }
+    @objc func showShortcuts() { HelpWindow.shared.show(shortcuts: true) }
+
     @objc func about() {
         let a = NSAlert()
         a.messageText = "File Scout \(appVersion)"
-        a.informativeText = "A fast, single-pane file browser. Open source, MIT licence."
+        a.informativeText = "A fast file explorer with a folder tree. Open source, MIT licence."
         a.runModal()
     }
 }
+
+/// Debug: `--figures out.png` draws every empty-state figure, at rest and
+/// answering a pointer, in light and dark, to one PNG, and quits. It draws into a
+/// bitmap directly, so it needs no window and no screen recording.
+func renderFigureSheet(to path: String) {
+    let cw = 400, ch = 320, cols = EmptyKind.allCases.count, rows = 4
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: cw * cols, pixelsHigh: ch * rows, bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                     bytesPerRow: 0, bitsPerPixel: 0),
+          let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ctx
+    let cg = ctx.cgContext
+    cg.translateBy(x: 0, y: CGFloat(ch * rows))
+    cg.scaleBy(x: 1, y: -1)
+    let states: [(dark: Bool, pointed: Bool)] = [(false, false), (false, true), (true, false), (true, true)]
+    for (r, st) in states.enumerated() {
+        NSAppearance(named: st.dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            for (c, kind) in EmptyKind.allCases.enumerated() {
+                let rect = CGRect(x: c * cw, y: r * ch, width: cw, height: ch)
+                cg.setFillColor(Theme.bg.cgColor)
+                cg.fill(rect)
+                let s = kind.make()
+                if st.pointed {
+                    s.point(CGPoint(x: 270, y: 110))
+                    for _ in 0..<240 { _ = s.tick(1.0 / 60) }
+                }
+                SketchView.render(s, in: cg, box: rect)
+            }
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
+
+if let i = CommandLine.arguments.firstIndex(of: "--figures"), i + 1 < CommandLine.arguments.count {
+    renderFigureSheet(to: CommandLine.arguments[i + 1])
+    exit(0)
+}
+
+// Tooltips show sooner than macOS's default (about a second), so the top bar
+// explains itself while the pointer rests on it.
+UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 350])
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

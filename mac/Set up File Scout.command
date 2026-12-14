@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
-VERSION="0.1"
+VERSION="0.6.7"
 
 pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
@@ -39,7 +39,7 @@ ERR="${TMPDIR:-/tmp}/filescout-build-$$.txt"
 build_all() {
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScout \
     -o "$APP/Contents/MacOS/FileScout" "${CORE[@]}" Sources/App/*.swift \
-    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -lsqlite3 || return 1
+    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -framework Quartz -lsqlite3 || return 1
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScoutBench \
     -o "$DIR/filescout-bench" "${CORE[@]}" Sources/Bench/main.swift \
     -framework CoreServices -lsqlite3 || return 1
@@ -62,6 +62,10 @@ if ! build_all 2>"$ERR"; then
   fi
 fi
 rm -f "$ERR"
+
+# Linework fonts (Hanken Grotesk, JetBrains Mono; SIL Open Font License)
+mkdir -p "$APP/Contents/Resources/Fonts"
+cp Resources/Fonts/* "$APP/Contents/Resources/Fonts/" 2>/dev/null || echo "(Fonts missing; the system font is used.)"
 
 # Icon from AppIcon.png
 ICONSET="${TMPDIR:-/tmp}/FileScout-$$.iconset"
@@ -97,8 +101,45 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: for this Mac only, no Apple Developer ID.
-codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
+# Signature. With the File Scout signing certificate (made once by
+# "Make File Scout signing certificate.command") every build carries the same
+# signature, so macOS keeps folder access and Full Disk Access across updates.
+# Without it: an ad-hoc signature, and macOS asks for permissions again after updates.
+SIGN_DIR="$HOME/Library/Application Support/File Scout/signing"
+SIGN_KC="$SIGN_DIR/filescout-signing.keychain-db"
+SIGNED=""
+# First install on this Mac: make the File Scout signing certificate (no prompts,
+# free, stays on this Mac), so permissions granted once survive every update.
+if [ -z "$FILESCOUT_ADHOC" ] && [ ! -f "$SIGN_KC" ] && [ -f "$DIR/Make File Scout signing certificate.command" ]; then
+  echo "Making the File Scout signing certificate (one time)..."
+  bash "$DIR/Make File Scout signing certificate.command" >/dev/null 2>&1 || echo "(Couldn't make it; using an ad-hoc signature.)"
+fi
+if [ -z "$FILESCOUT_ADHOC" ] && [ -f "$SIGN_KC" ] && [ -f "$SIGN_DIR/keychain-password" ]; then
+  security unlock-keychain -p "$(cat "$SIGN_DIR/keychain-password")" "$SIGN_KC" 2>/dev/null
+  # codesign only finds identities in keychains on the search list, so the File Scout
+  # keychain joins the list for the moment of signing and the list is put back after.
+  KC_LIST=()
+  while IFS= read -r line; do
+    line="${line#"${line%%[![:space:]]*}"}"; line="${line#\"}"; line="${line%\"}"
+    [ -n "$line" ] && [ "$line" != "$SIGN_KC" ] && KC_LIST+=("$line")
+  done < <(security list-keychains -d user)
+  restore_kc() { security list-keychains -d user -s "${KC_LIST[@]}"; security lock-keychain "$SIGN_KC" 2>/dev/null; }
+  trap restore_kc EXIT
+  security list-keychains -d user -s "${KC_LIST[@]}" "$SIGN_KC"
+  if codesign --force --keychain "$SIGN_KC" --sign "File Scout Local Signing" \
+       --identifier local.linework.filescout "$APP" >/dev/null 2>&1; then
+    SIGNED="File Scout Local Signing"
+  else
+    echo "(The File Scout certificate could not sign; using an ad-hoc signature instead.)"
+  fi
+  restore_kc
+  trap - EXIT
+fi
+if [ -z "$SIGNED" ]; then
+  codesign --force --sign - --identifier local.linework.filescout "$APP" >/dev/null 2>&1 || echo "(Signing skipped; the app still runs.)"
+  SIGNED="ad-hoc"
+fi
+echo "Signed: $SIGNED"
 codesign --force --sign - "$DIR/filescout-bench" >/dev/null 2>&1
 defaults write local.linework.filescout NSQuitAlwaysKeepsWindows -bool false 2>/dev/null
 xattr -dr com.apple.quarantine "$DIR" 2>/dev/null

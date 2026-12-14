@@ -1,16 +1,37 @@
 # File Scout
 
-A fast, single-pane file browser with a folder tree, built to stay quick in very large
-folders and when searching. Open source (MIT), no paid services.
+A Mac file explorer that's nicer to use than Finder. Everything answers you: the folder
+tree, the list and the path bar always show the same place, hovering previews where a
+click will take you, and copying a path or pasting one to jump there is one key away.
+Open source (MIT), no paid services.
 
-Status: **prototype 0.1** (Mac). The Windows folder holds the plan for a port.
+Version **0.6.7** for macOS 13 and later. **Mac only for now.** Not there yet: tabs, a column
+or icon view, tags, and a Windows version (the [windows/](windows/) folder holds the plan).
+
+## Why it feels better
+
+| In Finder | In File Scout |
+|---|---|
+| The sidebar, the window and the path don't always agree | Tree, list and path bar move together: pick a folder anywhere and the other two follow. A self-check walks every way of moving around on each build. |
+| Hovering does nothing | Hovering a folder in either panel outlines it in the other and previews it in the path bar; folder lids lift as the pointer passes. Optional soft sounds and Force Touch haptics. |
+| Paths are awkward to copy or reach | ⌥⌘C copies a path; paste a path (⌘V or ⌘L) and File Scout goes there, file selected. |
+| The start page is a folder | Home: Quick access tiles, recent files, favorites (⌘D), and drives with free space, iCloud Drive and Google Drive included. |
+| Going back loses the trail | Hold Back for the whole history as a stack of cards; pick any step. |
+| Shortcuts are hidden | Every top-bar icon shows what it does and its shortcut; a built-in guide (⌘/) lists the rest. |
+| Right-click menus differ by place | The same full menu in the list, the tree and on Home: Open With, Quick Look, Get Info, Compress, Make Alias, Share, Open in Terminal, Eject. |
+| Every update asks for folder access again | A free local signing certificate keeps permissions across updates; a Home card leads you to Full Disk Access once. |
+
+It also does the everyday work: copy, cut and paste files, drag and drop with spring-loaded
+folders, New Folder, Rename, Duplicate, Move to Trash with Put Back, rectangle selection.
 
 | Folder | What's there |
 |---|---|
 | [mac/](mac/) | Native Swift + AppKit app, the speed benchmark, and the one-time setup script |
 | [windows/](windows/) | Notes for a later Windows version |
 
-## Why it's fast
+## And it stays fast
+
+Speed is the floor, not the pitch: very large folders and searches stay instant.
 
 | Complaint about other browsers | What File Scout does |
 |---|---|

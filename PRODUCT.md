@@ -2,48 +2,61 @@
 
 ## Origin
 
-The file browsers I use are fine on small folders and get slow exactly where I need them: a folder with tens of thousands of items takes seconds to open, scrolling stutters, re-sorting freezes the window, a change on disk triggers a full rescan, and search waits on an index that does not cover everything. File Scout is a prototype to find out how fast a plain, single-pane browser with a folder tree can be if speed is the first requirement instead of an afterthought.
+I started File Scout because file browsers were slow where I needed them: big folders took seconds to open, sorting froze the window, and search missed things. Building it showed me something else. Speed only matters to a few people, a few times a day. What everyone runs into, all day long, is how the browser *feels*. The sidebar and the window disagree about where you are. Hovering does nothing. Copying a path takes a detour. Every update asks for folder access again. So File Scout's pitch became **a file explorer that is nicer to use than Finder**, and it keeps the speed work as its floor.
 
 ## The user and the job
 
-The user is someone who lives in large folders (downloads, project trees, photo dumps, build output) and wants to open, sort and search them without waiting. The job is "show me what's in this folder, now, and find that file, now." It is deliberately not a Finder replacement with tabs, previews and tags. It is one window with a tree on the left and a list on the right.
+The user is anyone who moves around their files all day: projects, downloads, documents, cloud drives. The job is "take me to the thing, show me where I am, and let me act on it without thinking." File Scout is a full everyday explorer, not a narrow tool. It is one window with a tree, a list and a path bar that always agree, a Home page to start from, and the file operations people expect.
 
 ## Product decisions and tradeoffs
 
-**Speed is defined as numbers, and the build checks them.** Rather than "feels fast", the prototype ships with `filescout-bench`, which builds a 100,000-item test folder and checks a budget on every build, using the median of five runs: first rows ready in 100 ms, first rows drawn in the real window in 100 ms, all 100,000 items read in 600 ms, sort by name in 250 ms, sort by date in 150 ms, and a name search in the index in 50 ms. It exits with code 1 if any check fails, so a regression is a failed build, not a vague impression.
+**Every part of the window answers the person.** The folder tree, the list and the path bar always show the same place. Pick a folder in any of them and the other two follow. Hovering a folder in either panel outlines it in the other and previews it in the path bar, and folder lids lift as the pointer passes. Feedback is optional and quiet: soft synthesised sounds (off by default) and Force Touch haptics (on). A self-check (`FileScout --sync-check`) walks every way of moving around (tree clicks, list opens, typed and pasted paths, links, back, forward, up, Home, Trash, new folders) and fails the build if the three disagree or the selection isn't drawn.
 
-**Each common complaint maps to one specific technique.**
+**Paths are first-class.** ⌥⌘C copies a path. Pasting a path with ⌘V or ⌘L goes there and selects the file. The path bar shows where you are and previews where a click will take you.
+
+**A Home page instead of a folder.** File Scout opens on Home, modelled on Windows 11 Explorer's: Quick access tiles, drives with free space (iCloud Drive and Google Drive detected automatically), and recent files and favorites (⌘D).
+
+**Discoverable by design.** Every top-bar icon shows a tip with its name, its shortcut and one line on what it does. A built-in guide (⌘/) lists the rest. The same full right-click menu appears in the list, the tree and on Home: Open With, Quick Look, Get Info, Compress, Make Alias, New Folder with Selection, Share, Open in Terminal and Eject. Holding Back shows the whole history as a stack of cards.
+
+**Permissions asked once, kept forever.** macOS ties privacy permissions to an app's signature. An ad-hoc signature changes with every build, so each update looked like a new app. Setup now makes a free, local "File Scout Local Signing" certificate in its own keychain. It needs no Apple Developer ID and no prompts. Every build carries the same signature, so access granted once survives updates. macOS has no pop-up for Full Disk Access, so on first launch a Home card explains it, opens the right Settings page, and notices when the switch is on.
+
+**Its own look: Linework.** File Scout uses Linework, the design system shared by all my tools: ink on white or dark, thin lines, and original isometric line figures for empty states. The figures are drawn in code, inspired by Hairline but not copied from it.
+
+**Speed is the floor, defined as numbers.** `filescout-bench` builds a 100,000-item folder and checks a budget on every build (median of five runs): first rows ready in 100 ms, first rows drawn in the real window in 100 ms, all items read in 600 ms, name sort in 250 ms, date sort in 150 ms, index search in 50 ms. It fails the build if any check is missed.
 
 | Complaint | What File Scout does |
 |---|---|
-| Large folders open slowly | `getattrlistbulk` reads name, type, date and size for thousands of items per system call on a background queue. The first batch uses a small buffer so rows appear almost at once, then the rest stream in. Falls back to `readdir` where needed. |
-| Scrolling stutters | AppKit table and outline views only create views for visible rows. Icons are cached per file type and fetched when a row is drawn. |
-| Sorting freezes the window | Sorting runs off the main thread on precomputed byte keys, with natural order (file2 before file10). |
-| Changes cause a full rescan | FSEvents reports the exact paths that changed; only those are stat'ed and inserted, updated or removed in place. |
-| Search is slow or incomplete | Spotlight (`NSMetadataQuery`) answers first from its existing index, and a small SQLite FTS5 trigram filename index covers places Spotlight skips, such as hidden folders. Results stream in and each keystroke cancels the previous search. |
+| Large folders open slowly | `getattrlistbulk` reads thousands of items per system call on a background queue. A small first batch shows rows almost at once, then the rest stream in. |
+| Scrolling stutters | AppKit table and outline views only create views for visible rows. Icons are cached per file type. |
+| Sorting freezes the window | Sorting runs off the main thread on precomputed natural-order byte keys. |
+| Changes cause a full rescan | FSEvents reports the exact paths that changed, and only those are updated in place. |
+| Search is slow or incomplete | Spotlight answers first. A SQLite FTS5 trigram filename index covers what Spotlight skips. Results stream in, and each keystroke cancels the previous search. |
 
-**Native Swift and AppKit, built on the user's Mac.** No Electron and no web view, because the whole point is the platform's own fast paths. The setup script builds the app and the benchmark with Apple's free Command Line Tools and ad-hoc signs them for that Mac, so there is no Apple Developer ID and nothing else is downloaded. The script also tries older installed SDKs if the default one is newer than the compiler, a mismatch that shows up on some Command Line Tools installs.
+**Native Swift and AppKit, built on the user's Mac.** No Electron and no web view. The setup script builds with Apple's free Command Line Tools and falls back to an older SDK when the default one is newer than the compiler.
 
-**Core logic kept free of AppKit.** Folder reading, watching, the filename index and search live in `Sources/Core` with no UI imports, behind a small surface. That is what makes a Windows version a matter of swapping in Windows' own fast paths (`FindFirstFileEx` with large fetch, `ReadDirectoryChangesW` and the USN journal, Windows Search, an MFT-seeded index) rather than a rewrite. The Windows plan is written down but not built.
+**Core logic kept free of AppKit**, so a Windows version can swap in Windows' own fast paths rather than be a rewrite.
 
-**Open source, no paid services.** MIT licensed. The filename index is a local SQLite file in Application Support.
+**Open source, no paid services.** MIT licensed.
 
-### Rejected or deferred
+### Not yet
 
-A cross-platform UI toolkit was not used, since it would sit between the app and the exact APIs that make it fast. A Windows build was deferred until the Mac prototype proves the approach. Previews, tabs and file operations beyond opening are out of scope for 0.1.
+Tabs, a column or icon view, tags, and a Windows version. These are the honest gaps against Finder and Explorer.
 
 ## Build plan
 
-- [x] Batched folder reading with streaming first rows
-- [x] Folder tree and sortable list with natural ordering
-- [x] In-place updates from FSEvents
-- [x] Spotlight plus SQLite FTS5 trigram filename search, streamed and cancellable
-- [x] Speed benchmark with budgets that fail the build
-- [x] One-step setup script with SDK fallback and ad-hoc signing
-- [x] Renamed from Treeline to File Scout
-- [ ] Publish benchmark results from a real Mac run
+- [x] Fast core: batched reads, natural sort, FSEvents updates, Spotlight plus FTS5 search, speed budget
+- [x] Linework look, logo and wordmark, original empty-state figures
+- [x] Path bar with copy and paste of paths, Back, Forward, Up, hold-Back history stack
+- [x] Tree, list and path bar always in sync, with a self-check
+- [x] Hover feedback in both panels, haptics and optional sounds
+- [x] Home page: Quick access, recent files, favorites, drives and cloud drives
+- [x] File operations: clipboard, drag and drop, New Folder, Rename, Duplicate, Trash with Put Back, rectangle selection
+- [x] Finder and Explorer-style right-click menus, Quick Look, Get Info
+- [x] Icon tips with shortcuts, built-in guide
+- [x] Stable local signing so permissions survive updates, plus a Full Disk Access card
+- [ ] Tabs, column and icon views, tags
 - [ ] Windows version on the same Core design
 
 ## What this demonstrates
 
-Turning a vague quality ("fast") into measurable budgets and a check that enforces them, then tracing each user complaint to a specific engineering choice. Keeping scope narrow on purpose for a prototype, and structuring the code so the second platform is a planned port rather than a rewrite.
+Finding the real selling point by building: it began as a speed project and became a UX one. It also shows two other things. "Fast" was turned into budgets a build must pass, and "in sync" was turned into a self-check, so neither quality rests on impressions alone.
