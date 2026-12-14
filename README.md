@@ -1,9 +1,17 @@
 # File Scout
 
-A fast, single-pane file browser with a folder tree, built to stay quick in very large
-folders and when searching. Open source (MIT), no paid services.
+A fast Mac file explorer and everyday Finder alternative: a folder tree, a Home page with
+Quick access, recent files, favourites and drives (iCloud Drive and Google Drive included),
+and a list that stays quick in very large folders and when searching. Open source (MIT),
+no paid services.
 
-Status: **prototype 0.1** (Mac). The Windows folder holds the plan for a port.
+Version **0.6.7** for macOS 13 and later. It covers everyday file work: browse, search,
+copy, cut and paste (including paths), drag and drop, New Folder, Rename, Duplicate,
+Move to Trash with Put Back, Quick Look, Get Info, Open With, Compress, Make Alias, Share,
+Open in Terminal and Eject, with right-click menus and keyboard shortcuts throughout.
+
+**Mac only for now.** Not there yet: tabs, a column or icon view, tags, and a Windows version
+(the [windows/](windows/) folder holds the plan for that port).
 
 | Folder | What's there |
 |---|---|
