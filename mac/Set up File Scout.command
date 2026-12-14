@@ -63,6 +63,10 @@ if ! build_all 2>"$ERR"; then
 fi
 rm -f "$ERR"
 
+# Linework fonts (Hanken Grotesk, JetBrains Mono; SIL Open Font License)
+mkdir -p "$APP/Contents/Resources/Fonts"
+cp Resources/Fonts/* "$APP/Contents/Resources/Fonts/" 2>/dev/null || echo "(Fonts missing; the system font is used.)"
+
 # Icon from AppIcon.png
 ICONSET="${TMPDIR:-/tmp}/FileScout-$$.iconset"
 mkdir -p "$ICONSET"

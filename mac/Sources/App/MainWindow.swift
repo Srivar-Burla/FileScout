@@ -16,18 +16,20 @@ final class FileTable: NSTableView {
     }
 }
 
-final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     let model = FolderModel()
     let sidebar = Sidebar()
     let table = FileTable()
     let tableScroll = NSScrollView()
-    let searchField = NSSearchField()
+    let searchField = SearchBox()
+    let emptyState = EmptyStateView()
+    private var lastError: String?
     let pathLabel = NSTextField(labelWithString: "")
     let statusLeft = NSTextField(labelWithString: "")
     let statusRight = NSTextField(labelWithString: "")
-    let backButton = MainWindowController.iconButton("chevron.left", "Back")
-    let forwardButton = MainWindowController.iconButton("chevron.right", "Forward")
-    let upButton = MainWindowController.iconButton("arrow.up", "Enclosing folder")
+    let backButton = GhostButton(.back, "Back")
+    let forwardButton = GhostButton(.forward, "Forward")
+    let upButton = GhostButton(.up, "Enclosing folder")
 
     var index: NameIndex?
     var measure = false
@@ -37,6 +39,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var hits: [Search.Hit] = []
     private var searching: Bool { search != nil }
     private var searchTimer: Timer?
+    private var searchDone = false
     private var firstRowsMs: Double?
     private var navStarted: UInt64 = 0
 
@@ -45,20 +48,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }()
     private static let sizeFmt: ByteCountFormatter = { let f = ByteCountFormatter(); f.countStyle = .file; return f }()
     private static let numFmt: NumberFormatter = { let f = NumberFormatter(); f.numberStyle = .decimal; return f }()
-
-    static func iconButton(_ symbol: String, _ tip: String) -> NSButton {
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
-        let b = NSButton(image: img, target: nil, action: nil)
-        b.isBordered = false
-        b.bezelStyle = .regularSquare
-        b.contentTintColor = Theme.inkMuted
-        b.toolTip = tip
-        b.setAccessibilityLabel(tip)
-        b.translatesAutoresizingMaskIntoConstraints = false
-        b.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        return b
-    }
 
     init() {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -86,32 +75,41 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let top = FillView(Theme.bg); top.bottomLine = true
         let status = FillView(Theme.bg); status.topLine = true
         let side = FillView(Theme.sunken); side.rightLine = true
-        for v in [top, status, side, tableScroll] as [NSView] {
+        emptyState.isHidden = true
+        for v in [top, status, side, tableScroll, emptyState] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
 
-        // Top bar: [traffic lights] < > ↑  path ............ [search]
+        // Top bar (Linework TopBar): name 15/500, version in mono, nav, path, search.
         let name = NSTextField(labelWithString: "File Scout")
         name.font = Theme.sans(15, medium: true); name.textColor = Theme.ink
-        pathLabel.font = Theme.body; pathLabel.textColor = Theme.inkMuted
+        let version = NSTextField(labelWithString: appVersion)
+        version.font = Theme.mono(12); version.textColor = Theme.inkFaint
+        pathLabel.font = Theme.sans(13); pathLabel.textColor = Theme.inkMuted
         pathLabel.lineBreakMode = .byTruncatingHead
         pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        searchField.placeholderString = "Search this folder"
-        searchField.font = Theme.body
-        searchField.delegate = self
-        searchField.sendsSearchStringImmediately = true
-        searchField.target = self
-        searchField.action = #selector(searchChanged)
+        searchField.placeholder = "Search this folder"
+        searchField.onChange = { [weak self] _ in self?.searchChanged() }
+        searchField.onCancel = { [weak self] in
+            guard let self = self else { return }
+            self.endSearch(clearField: true); self.window?.makeFirstResponder(self.table)
+        }
+        searchField.onMoveDown = { [weak self] in
+            guard let self = self else { return }
+            self.window?.makeFirstResponder(self.table)
+            if self.table.selectedRow < 0 && self.table.numberOfRows > 0 { self.table.selectRowIndexes([0], byExtendingSelection: false) }
+        }
         backButton.target = self; backButton.action = #selector(goBack)
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
-        let bar = NSStackView(views: [name, backButton, forwardButton, upButton, pathLabel, NSView(), searchField])
+        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathLabel, NSView(), searchField])
         bar.orientation = .horizontal
-        bar.spacing = 4
-        bar.setCustomSpacing(16, after: name)
-        bar.setCustomSpacing(12, after: upButton)
+        bar.spacing = 0
+        bar.setCustomSpacing(Theme.Space.s2, after: name)
+        bar.setCustomSpacing(Theme.Space.s5, after: version)
+        bar.setCustomSpacing(Theme.Space.s3, after: upButton)
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
 
@@ -121,7 +119,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
         // Status bar
         statusLeft.font = Theme.caption; statusLeft.textColor = Theme.inkMuted
-        statusRight.font = Theme.mono(11); statusRight.textColor = Theme.inkFaint
+        statusRight.font = Theme.mono(12); statusRight.textColor = Theme.inkMuted
         statusRight.alignment = .right
         let sbar = NSStackView(views: [statusLeft, NSView(), statusRight])
         sbar.translatesAutoresizingMaskIntoConstraints = false
@@ -129,7 +127,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
         // File list
         table.style = .fullWidth
-        table.rowHeight = 24
+        table.rowHeight = 28
         table.intercellSpacing = NSSize(width: 0, height: 0)
         table.usesAutomaticRowHeights = false
         table.allowsMultipleSelection = true
@@ -153,6 +151,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         addColumn("kind", "Kind", 150, sort: .kind)
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
         table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+        let header = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
+        table.headerView = header
+        table.cornerView = nil
+        updateHeaderSort()
         tableScroll.documentView = table
         tableScroll.hasVerticalScroller = true
         tableScroll.hasHorizontalScroller = false
@@ -164,25 +166,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             top.topAnchor.constraint(equalTo: content.topAnchor),
             top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            top.heightAnchor.constraint(equalToConstant: 48),
+            top.heightAnchor.constraint(equalToConstant: Theme.Size.topbar),
             bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 84),
-            bar.trailingAnchor.constraint(equalTo: top.trailingAnchor, constant: -12),
+            bar.trailingAnchor.constraint(equalTo: top.trailingAnchor, constant: -Theme.Space.s3),
             bar.centerYAnchor.constraint(equalTo: top.centerYAnchor),
-            searchField.widthAnchor.constraint(equalToConstant: 240),
+            searchField.widthAnchor.constraint(equalToConstant: 260),
 
             status.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             status.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             status.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            status.heightAnchor.constraint(equalToConstant: 26),
-            sbar.leadingAnchor.constraint(equalTo: status.leadingAnchor, constant: 12),
-            sbar.trailingAnchor.constraint(equalTo: status.trailingAnchor, constant: -12),
+            status.heightAnchor.constraint(equalToConstant: 28),
+            sbar.leadingAnchor.constraint(equalTo: status.leadingAnchor, constant: Theme.Space.s4),
+            sbar.trailingAnchor.constraint(equalTo: status.trailingAnchor, constant: -Theme.Space.s4),
             sbar.centerYAnchor.constraint(equalTo: status.centerYAnchor),
 
             side.topAnchor.constraint(equalTo: top.bottomAnchor),
             side.bottomAnchor.constraint(equalTo: status.topAnchor),
             side.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            side.widthAnchor.constraint(equalToConstant: 230),
-            sidebar.scroll.topAnchor.constraint(equalTo: side.topAnchor, constant: 4),
+            side.widthAnchor.constraint(equalToConstant: 240),
+            sidebar.scroll.topAnchor.constraint(equalTo: side.topAnchor, constant: Theme.Space.s2),
             sidebar.scroll.bottomAnchor.constraint(equalTo: side.bottomAnchor),
             sidebar.scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
             sidebar.scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -1),
@@ -191,6 +193,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             tableScroll.bottomAnchor.constraint(equalTo: status.topAnchor),
             tableScroll.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             tableScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+
+            emptyState.topAnchor.constraint(equalTo: tableScroll.topAnchor, constant: 32),
+            emptyState.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
+            emptyState.leadingAnchor.constraint(equalTo: tableScroll.leadingAnchor, constant: Theme.Space.s5),
+            emptyState.trailingAnchor.constraint(equalTo: tableScroll.trailingAnchor, constant: -Theme.Space.s5),
         ])
     }
 
@@ -199,7 +206,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         c.title = title
         c.width = width
         c.minWidth = 60
-        c.headerCell.font = Theme.caption
+        let hc = LineHeaderCell(textCell: title)
+        hc.alignment = id == "size" ? .right : .left
+        c.headerCell = hc
         if let s = sort { c.sortDescriptorPrototype = NSSortDescriptor(key: s.rawValue, ascending: true) }
         table.addTableColumn(c)
     }
@@ -213,13 +222,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         endSearch(clearField: true)
         navStarted = DispatchTime.now().uptimeNanoseconds
         firstRowsMs = nil
+        lastError = nil
+        emptyState.isHidden = true
         model.open(p)
         table.reloadData()
         table.scrollRowToVisible(0)
         let home = NSHomeDirectory()
         pathLabel.stringValue = p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
         window?.title = (p as NSString).lastPathComponent
-        searchField.placeholderString = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
+        searchField.placeholder = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
         statusLeft.stringValue = "Reading…"
         statusRight.stringValue = ""
         updateButtons()
@@ -255,7 +266,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         model.showHidden.toggle()
         sender.state = model.showHidden ? .on : .off
     }
-    @objc func focusSearch() { window?.makeFirstResponder(searchField) }
+    @objc func focusSearch() { window?.makeFirstResponder(searchField.field) }
 
     private var selectWhenLoaded: String?
 
@@ -291,6 +302,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // MARK: model updates
 
     private func modelUpdated(_ u: FolderModel.Update) {
+        defer { updateEmptyState() }
+        if case .failed(let msg) = u { lastError = msg }
         guard !searching else {
             if case .finished = u { /* folder finished in background while searching */ }
             return
@@ -342,7 +355,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     // MARK: search
 
-    @objc func searchChanged() {
+    func searchChanged() {
         searchTimer?.invalidate()
         let text = searchField.stringValue
         if text.trimmingCharacters(in: .whitespaces).isEmpty { endSearch(clearField: false); return }
@@ -357,6 +370,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         hits = []
         let s = Search(query: text, scope: model.path, index: index)
         search = s
+        searchDone = false
+        emptyState.isHidden = true
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = false
         table.reloadData()
         statusLeft.stringValue = "Searching…"
@@ -375,6 +390,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
         s.onDone = { [weak self, weak s] ms in
             guard let self = self, let s = s, self.search === s else { return }
+            self.searchDone = true
+            self.updateEmptyState()
             self.statusLeft.stringValue = self.hits.isEmpty ? "No matches in this folder" : self.count(self.hits.count) + " found"
             self.statusRight.stringValue = firstMs == nil ? String(format: "done %.0f ms", ms)
                 : String(format: "first result %.0f ms · done %.0f ms", firstMs!, ms)
@@ -405,25 +422,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.tableColumns.first { $0.identifier.rawValue == "folder" }?.isHidden = true
         table.reloadData()
         statusLeft.stringValue = model.isLoading ? "Reading…" : count(model.entries.count)
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(NSResponder.cancelOperation(_:)) {
-            endSearch(clearField: true); window?.makeFirstResponder(table); return true
-        }
-        if sel == #selector(NSResponder.moveDown(_:)) || sel == #selector(NSResponder.insertNewline(_:)) {
-            window?.makeFirstResponder(table)
-            if table.selectedRow < 0 && table.numberOfRows > 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
-            return true
-        }
-        return false
+        updateEmptyState()
     }
 
     // MARK: table
 
     func numberOfRows(in tableView: NSTableView) -> Int { searching ? hits.count : model.entries.count }
 
+    func tableView(_ tv: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        (tv.makeView(withIdentifier: .init("row"), owner: nil) as? LineRowView) ?? {
+            let r = LineRowView(); r.identifier = .init("row"); return r
+        }()
+    }
+
+    private func updateHeaderSort() {
+        let d = table.sortDescriptors.first
+        for c in table.tableColumns {
+            (c.headerCell as? LineHeaderCell)?.sortAscending = (c.sortDescriptorPrototype?.key == d?.key && d != nil) ? d!.ascending : nil
+        }
+        table.headerView?.needsDisplay = true
+    }
+
+    /// Shows the Linework empty state when the list has nothing to show.
+    private func updateEmptyState() {
+        if let err = lastError, !searching {
+            emptyState.show("Can't open this folder", err)
+        } else if searching {
+            if hits.isEmpty && searchDone {
+                emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Nothing in this folder or its subfolders has that in its name.")
+            } else { emptyState.isHidden = true }
+        } else if !model.isLoading && model.entries.isEmpty {
+            emptyState.show("This folder is empty", model.showHidden ? "It has no items." : "Hidden items aren't shown. Press Shift-Command-. to show them.")
+        } else {
+            emptyState.isHidden = true
+        }
+    }
+
     func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
+        updateHeaderSort()
         guard let d = tv.sortDescriptors.first, let f = SortField(rawValue: d.key ?? "") else { return }
         let order = SortOrder(field: f, ascending: d.ascending)
         model.setOrder(order)                       // sorts off the main thread
@@ -442,7 +478,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         case "name":
             cell.textField?.stringValue = e.name
             cell.textField?.textColor = e.hidden ? Theme.inkMuted : Theme.ink
-            cell.imageView?.image = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)
+            let icon = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)
+            cell.imageView?.image = icon
+            cell.imageView?.contentTintColor = Theme.inkMuted
         case "folder":
             let parent = (p as NSString).deletingLastPathComponent
             let rel = parent.hasPrefix(model.path) ? String(parent.dropFirst(model.path.count)) : parent
@@ -474,19 +512,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             cell.addSubview(iv)
             cell.imageView = iv
             NSLayoutConstraint.activate([
-                iv.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 12),
+                iv.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Theme.Space.s3),
                 iv.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 iv.widthAnchor.constraint(equalToConstant: 16), iv.heightAnchor.constraint(equalToConstant: 16),
                 tf.leadingAnchor.constraint(equalTo: iv.trailingAnchor, constant: 8)])
         case "size":
             tf.font = Theme.mono(12); tf.textColor = Theme.inkMuted; tf.alignment = .right
             tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4).isActive = true
+            NSLayoutConstraint.activate([tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Theme.Space.s3),
+                                         tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+            return cell
         default:
             tf.font = Theme.body; tf.textColor = Theme.inkMuted
-            tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 12).isActive = true
+            tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Theme.Space.s3).isActive = true
         }
         NSLayoutConstraint.activate([
-            tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+            tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Theme.Space.s2),
             tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         return cell
     }

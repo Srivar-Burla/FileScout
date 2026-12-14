@@ -28,9 +28,12 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         outline.addTableColumn(col)
         outline.outlineTableColumn = col
         outline.headerView = nil
-        outline.style = .sourceList
-        outline.rowHeight = 24
-        outline.indentationPerLevel = 12
+        outline.style = .plain
+        outline.selectionHighlightStyle = .regular
+        outline.floatsGroupRows = false
+        outline.rowHeight = 28
+        outline.indentationPerLevel = Theme.Space.s3
+        outline.intercellSpacing = NSSize(width: 0, height: 2)
         outline.autoresizesOutlineColumn = false
         outline.backgroundColor = Theme.sunken
         outline.dataSource = self
@@ -146,9 +149,10 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         guard let n = item as? Node else { return nil }
         let id = NSUserInterfaceItemIdentifier(n.isGroup ? "group" : "node")
         let cell = (ov.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? makeCell(id, group: n.isGroup)
-        cell.textField?.stringValue = n.isGroup ? n.name.uppercased() : n.name
+        cell.textField?.stringValue = n.name
         if !n.isGroup {
             cell.imageView?.image = Icons.folder
+            cell.imageView?.contentTintColor = Theme.inkMuted
         }
         return cell
     }
@@ -158,14 +162,14 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         cell.identifier = id
         let tf = NSTextField(labelWithString: "")
         tf.lineBreakMode = .byTruncatingTail
-        tf.font = group ? Theme.sans(11, medium: true) : Theme.body
+        tf.font = group ? Theme.sans(12, medium: true) : Theme.body
         tf.textColor = group ? Theme.inkMuted : Theme.ink
         tf.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(tf)
         cell.textField = tf
         if group {
             NSLayoutConstraint.activate([
-                tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                tf.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Theme.Space.s3),
                 tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
                 tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         } else {
@@ -182,6 +186,17 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
                 tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         }
         return cell
+    }
+
+    func outlineView(_ ov: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        let r = LineRowView()
+        r.onSunkenGround = true
+        r.inset = Theme.Space.s2
+        return r
+    }
+
+    func outlineView(_ ov: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        ((item as? Node)?.isGroup ?? false) ? 32 : 28
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {

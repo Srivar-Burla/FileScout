@@ -24,6 +24,14 @@ The first search in a folder also builds a filename index for it in the backgrou
 (stored in `~/Library/Application Support/File Scout/names.sqlite`), so later searches
 also find files Spotlight skips, such as those in hidden folders.
 
+## Look
+
+File Scout uses the Linework design system shared by all the tools: Linework's colour
+tokens in light and dark, Hanken Grotesk and JetBrains Mono (bundled), 16px line icons
+with a 1.25px stroke, ghost buttons, the Linework input, sunken table header and quiet
+sunken selection, a 2px focus ring in the focus colour, and Linework empty states.
+`Sources/App/Theme.swift` holds the tokens and `Sources/App/Controls.swift` the controls.
+
 ## Speed check
 
 ```

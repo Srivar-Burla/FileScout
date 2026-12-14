@@ -27,19 +27,53 @@ enum Theme {
     static let warning = token(0xa15c00, 0xe0a43a)
     static let danger = token(0xc2362b, 0xff7b70)
 
-    // Type: Linework's sans is Hanken Grotesk; the system font stands in when it
-    // isn't installed. Weights 400 and 500 only.
+    // Linework type: Hanken Grotesk for everything, JetBrains Mono for numbers.
+    // Both are bundled (OFL) and registered at launch; weights 400 and 500 only.
+    static func registerFonts() {
+        guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Fonts") else { return }
+        for name in ["HankenGrotesk.ttf", "JetBrainsMono.ttf"] {
+            CTFontManagerRegisterFontsForURL(dir.appendingPathComponent(name) as CFURL, .process, nil)
+        }
+    }
+
+    private static let wghtAxis = NSNumber(value: 0x7767_6874)   // 'wght'
+    private static var fontCache: [String: NSFont] = [:]
+
+    private static func font(_ family: String, _ size: CGFloat, weight: Int, fallback: () -> NSFont) -> NSFont {
+        let key = "\(family)-\(size)-\(weight)"
+        if let f = fontCache[key] { return f }
+        var attrs: [NSFontDescriptor.AttributeName: Any] = [.family: family]
+        if weight != 400 {
+            attrs[NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)] = [wghtAxis: NSNumber(value: weight)]
+        }
+        let desc = NSFontDescriptor(fontAttributes: attrs)
+        var f = NSFont(descriptor: desc, size: size)
+        if f?.familyName != family { f = nil }
+        let result = f ?? fallback()
+        fontCache[key] = result
+        return result
+    }
+
     static func sans(_ size: CGFloat, medium: Bool = false) -> NSFont {
-        if let f = NSFont(name: medium ? "HankenGrotesk-Medium" : "HankenGrotesk-Regular", size: size) { return f }
-        return NSFont.systemFont(ofSize: size, weight: medium ? .medium : .regular)
+        font("Hanken Grotesk", size, weight: medium ? 500 : 400) {
+            NSFont.systemFont(ofSize: size, weight: medium ? .medium : .regular)
+        }
     }
     static func mono(_ size: CGFloat) -> NSFont {
-        if let f = NSFont(name: "JetBrainsMono-Regular", size: size) { return f }
-        return NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
+        font("JetBrains Mono", size, weight: 400) { NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) }
     }
-    static let body = sans(13)
-    static let label = sans(13, medium: true)
-    static let caption = sans(12)
+
+    // Type styles (tokens: label 13/18, body 14/22, caption 12/16, mono 12/16, heading 14/20).
+    static var body: NSFont { sans(13) }          // list rows use label size for density
+    static var label: NSFont { sans(13, medium: true) }
+    static var caption: NSFont { sans(12) }
+    static var heading: NSFont { sans(14, medium: true) }
+
+    // Spacing, radius and size tokens.
+    enum Space { static let s1: CGFloat = 4, s2: CGFloat = 8, s3: CGFloat = 12, s4: CGFloat = 16, s5: CGFloat = 24, s6: CGFloat = 32, s7: CGFloat = 48 }
+    enum Radius { static let xs: CGFloat = 4, sm: CGFloat = 6, md: CGFloat = 8, lg: CGFloat = 12 }
+    enum Size { static let controlSm: CGFloat = 28, controlMd: CGFloat = 34, topbar: CGFloat = 54 }
+    static let focusWidth: CGFloat = 2
 }
 
 /// A plain view with a background colour that follows the appearance.

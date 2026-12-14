@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        Theme.registerFonts()
         buildMenu()
         let args = CommandLine.arguments
         main = MainWindowController()
@@ -55,21 +56,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Open", #selector(MainWindowController.openSelection), down),
             item("Find", #selector(MainWindowController.focusSearch), "f"),
             .separator(),
-            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+            item("Close window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
-            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            item("Select all", #selector(NSText.selectAll(_:)), "a"),
         ])
         menu("View", [
-            item("Show Hidden Files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
+            item("Show hidden files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
             item("Reload", #selector(MainWindowController.reload), "r"),
         ])
         menu("Go", [
             item("Back", #selector(MainWindowController.goBack), "["),
             item("Forward", #selector(MainWindowController.goForward), "]"),
-            item("Enclosing Folder", #selector(MainWindowController.goUp), up),
+            item("Enclosing folder", #selector(MainWindowController.goUp), up),
             item("Home", #selector(MainWindowController.goHome), "h", [.command, .shift]),
         ])
         NSApp.mainMenu = bar
@@ -78,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func about() {
         let a = NSAlert()
         a.messageText = "File Scout \(appVersion)"
-        a.informativeText = "A fast, single-pane file browser. Open source, MIT licence."
+        a.informativeText = "A fast file explorer with a folder tree. Open source, MIT licence."
         a.runModal()
     }
 }
