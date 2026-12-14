@@ -298,6 +298,47 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         if hoverRow != -1 { hoverRow = -1; liftLids() }
     }
 
+    /// Places with their own icon; every other folder keeps the hinged folder.
+    static func glyph(for path: String) -> LineIcon? {
+        let home = NSHomeDirectory()
+        switch path {
+        case Home.key: return .home
+        case home: return .person
+        case home + "/Desktop": return .desktop
+        case home + "/Documents": return .document
+        case home + "/Downloads": return .download
+        case "/Applications": return .apps
+        case MainWindowController.trashPath: return .trash
+        case home + "/Library/Mobile Documents/com~apple~CloudDocs": return .cloud
+        case "/": return .disk
+        default:
+            if path.hasPrefix(home + "/Library/CloudStorage/") && !path.dropFirst(home.count + 22).contains("/") { return .cloudSync }
+            if path.hasPrefix("/Volumes/") && !path.dropFirst(9).contains("/") { return .externalDisk }
+            return nil
+        }
+    }
+
+    // MARK: sound and touch for the tree's own gestures
+
+    /// True when the person's own click or key caused this, a moment ago: the
+    /// tree also expands and selects by itself as it follows the list, silently.
+    private var personMoved: Bool {
+        guard !revealing, let e = NSApp.currentEvent else { return false }
+        let kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .keyDown]
+        return kinds.contains(e.type) && ProcessInfo.processInfo.systemUptime - e.timestamp < 0.3
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        placePlate(animated: false)
+        guard personMoved, let n = notification.userInfo?["NSObject"] as? Node else { return }
+        Feedback.shared.play(n.isGroup ? .section : .expand)
+    }
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        placePlate(animated: false)
+        guard personMoved, let n = notification.userInfo?["NSObject"] as? Node else { return }
+        Feedback.shared.play(n.isGroup ? .section : .collapse)
+    }
+
     // MARK: data source
 
     func outlineView(_ ov: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -316,8 +357,6 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ ov: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? Node)?.isGroup ?? false }
     func outlineView(_ ov: NSOutlineView, shouldSelectItem item: Any) -> Bool { !((item as? Node)?.isGroup ?? true) }
 
-    func outlineViewItemDidExpand(_ notification: Notification) { placePlate(animated: false) }
-    func outlineViewItemDidCollapse(_ notification: Notification) { placePlate(animated: false) }
 
     func outlineViewItemWillExpand(_ notification: Notification) {
         if let n = notification.userInfo?["NSObject"] as? Node, !n.isGroup { load(n) }
@@ -331,6 +370,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         if !n.isGroup, let icon = cell.subviews.first(where: { $0 is LidIcon }) as? LidIcon {
             let row = ov.row(forItem: item)
             icon.lid = lids[row] ?? 0
+            icon.glyph = Sidebar.glyph(for: n.path)
         }
         return cell
     }
@@ -380,6 +420,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineViewSelectionDidChange(_ notification: Notification) {
         placePlate(animated: true)
         guard !revealing, let n = outline.item(atRow: outline.selectedRow) as? Node, !n.isGroup else { return }
+        if personMoved { Feedback.shared.play(.treePick) }
         // Picking a folder in the tree opens it in the list, and the list's go(to:)
         // calls reveal, which expands it here so its subfolders are one click away.
         onSelect?(n.path)

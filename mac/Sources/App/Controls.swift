@@ -4,7 +4,8 @@ import AppKit
 // the input, table rows and headers, focus rings and empty states.
 
 enum LineIcon: String {
-    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders, newFolder
+    case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders, newFolder,
+         home, person, desktop, document, download, apps, trash, cloud, cloudSync, disk, externalDisk
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -35,6 +36,46 @@ enum LineIcon: String {
             case .check: m(3.5, 8.5); l(6.5, 11.5); l(12.5, 4.5)
             case .newFolder: m(2.5, 4.5); l(6.5, 4.5); l(8, 6); l(13.5, 6); l(13.5, 12.5); l(2.5, 12.5); p.close()
                 m(8, 7.8); l(8, 10.8); m(6.5, 9.3); l(9.5, 9.3)
+            case .home:
+                m(2.5, 7.5); l(8, 3); l(13.5, 7.5)
+                m(4, 6.3); l(4, 13); l(12, 13); l(12, 6.3)
+                m(6.8, 13); l(6.8, 9.8); l(9.2, 9.8); l(9.2, 13)
+            case .person:
+                p.appendOval(in: NSRect(x: 5.7, y: 2.5, width: 4.6, height: 4.6))
+                m(3, 13.5); p.curve(to: NSPoint(x: 13, y: 13.5), controlPoint1: NSPoint(x: 3, y: 8.3), controlPoint2: NSPoint(x: 13, y: 8.3))
+            case .desktop:
+                p.appendRoundedRect(NSRect(x: 2.5, y: 3, width: 11, height: 7.5), xRadius: 1.5, yRadius: 1.5)
+                m(8, 10.5); l(8, 13); m(5.5, 13); l(10.5, 13)
+            case .document:
+                m(4, 2.5); l(9.3, 2.5); l(12.3, 5.5); l(12.3, 13.5); l(4, 13.5); p.close()
+                m(9.3, 2.5); l(9.3, 5.5); l(12.3, 5.5)
+                m(6, 8.5); l(10.3, 8.5); m(6, 11); l(9, 11)
+            case .download:
+                m(8, 2.5); l(8, 9.3); m(5.2, 6.7); l(8, 9.5); l(10.8, 6.7)
+                m(2.5, 9.8); l(2.5, 13); l(13.5, 13); l(13.5, 9.8)
+            case .apps:
+                for (x, y) in [(2.5, 2.5), (9, 2.5), (2.5, 9), (9, 9)] as [(CGFloat, CGFloat)] {
+                    p.appendRoundedRect(NSRect(x: x, y: y, width: 4.5, height: 4.5), xRadius: 1.2, yRadius: 1.2)
+                }
+            case .trash:
+                m(2.5, 4.5); l(13.5, 4.5)
+                m(6, 4.5); l(6.4, 2.5); l(9.6, 2.5); l(10, 4.5)
+                m(3.9, 4.5); l(4.7, 13.5); l(11.3, 13.5); l(12.1, 4.5)
+                m(6.7, 7); l(6.9, 11.3); m(9.3, 7); l(9.1, 11.3)
+            case .cloud, .cloudSync:
+                m(4.6, 12.5); l(11.6, 12.5)
+                p.curve(to: NSPoint(x: 12.1, y: 7.4), controlPoint1: NSPoint(x: 14.4, y: 12.5), controlPoint2: NSPoint(x: 14.6, y: 7.9))
+                p.curve(to: NSPoint(x: 5.9, y: 6.4), controlPoint1: NSPoint(x: 11.2, y: 3.6), controlPoint2: NSPoint(x: 6.9, y: 3.6))
+                p.curve(to: NSPoint(x: 4.6, y: 12.5), controlPoint1: NSPoint(x: 2.2, y: 6.6), controlPoint2: NSPoint(x: 1.6, y: 12.5))
+                if icon == .cloudSync { m(8.3, 7.3); l(8.3, 10.6); m(6.9, 9.3); l(8.3, 10.7); l(9.7, 9.3) }
+            case .disk:
+                p.appendRoundedRect(NSRect(x: 2, y: 5, width: 12, height: 6), xRadius: 1.6, yRadius: 1.6)
+                m(4.3, 8); l(7.5, 8)
+                p.appendOval(in: NSRect(x: 10.4, y: 7.3, width: 1.4, height: 1.4))
+            case .externalDisk:
+                p.appendRoundedRect(NSRect(x: 2, y: 3.5, width: 12, height: 6), xRadius: 1.6, yRadius: 1.6)
+                m(4.3, 6.5); l(7.5, 6.5)
+                m(8, 9.5); l(8, 11.5); l(11, 11.5); l(11, 13.5)
             case .sliders:   // two sliders: a line with a ring on each
                 m(2.5, 5); l(7, 5); m(11, 5); l(13.5, 5)
                 m(2.5, 11); l(4, 11); m(8, 11); l(13.5, 11)
@@ -449,6 +490,9 @@ final class SelectionPlate: NSView {
 /// nearest most.
 final class LidIcon: NSView {
     @objc dynamic var lid: CGFloat = 0 { didSet { needsDisplay = true } }
+    /// A place with its own icon (Home, Desktop, Trash, ...) draws that instead
+    /// of the folder; the lid then just lifts it a hair.
+    var glyph: LineIcon? { didSet { needsDisplay = true } }
     var tint: NSColor = Theme.inkMuted { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
     override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
@@ -457,6 +501,11 @@ final class LidIcon: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let g = glyph {
+            let r = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2 - 1.2 * lid, width: 16, height: 16)
+            tinted(g.image, lid > 0.5 ? Theme.ink : tint).draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
         let s = min(bounds.width, bounds.height) / 16
         let t = AffineTransform(m11: s, m12: 0, m21: 0, m22: s, tX: (bounds.width - 16 * s) / 2, tY: (bounds.height - 16 * s) / 2)
         // The back: a folder with its tab.

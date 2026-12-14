@@ -15,10 +15,15 @@ enum Cue {
     case jump       // jump from the history stack
     case fail       // something couldn't be done
     case hover      // the pointer moves onto a file or folder (Srivar asked for this)
+    case treePick   // a folder picked in the tree
+    case expand     // a tree folder opens
+    case collapse   // a tree folder closes
+    case section    // a tree section (Places, Cloud, Drives) opens or folds
 
     fileprivate var haptic: NSHapticFeedbackManager.FeedbackPattern? {
         switch self {
-        case .pick, .aim, .hover: return .alignment
+        case .pick, .aim, .hover, .treePick, .expand, .collapse: return .alignment
+        case .section: return .levelChange
         case .open, .spring: return .levelChange
         case .moved, .copied: return .generic
         default: return nil
@@ -55,7 +60,7 @@ final class Feedback {
     /// Debug: writes each sound as a WAV file into `dir` (--write-sounds).
     static func writeSounds(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        for k in ["thunk", "pluck", "pop", "tick", "swish", "fail", "hover"] {
+        for k in ["thunk", "pluck", "pop", "tick", "swish", "fail", "hover", "select", "open", "close", "section"] {
             try? Synth.wav(Synth.samples(k)).write(to: URL(fileURLWithPath: dir + "/" + k + ".wav"))
         }
         let ui = UserDefaults.standard.object(forKey: "com.apple.sound.uiaudio.enabled")
@@ -93,6 +98,10 @@ final class Feedback {
         case .clip: return "tick"
         case .jump: return "swish"
         case .hover: return "hover"
+        case .treePick: return "select"
+        case .expand: return "open"
+        case .collapse: return "close"
+        case .section: return "section"
         case .fail: return "fail"
         default: return nil
         }
@@ -101,7 +110,7 @@ final class Feedback {
     private func sound(_ key: String) -> NSSound {
         if let s = sounds[key] { return s }
         let s = NSSound(data: Synth.wav(Synth.samples(key))) ?? NSSound()
-        s.volume = key == "hover" ? 0.35 : 0.9
+        s.volume = key == "hover" ? 0.35 : (["select", "open", "close", "section"].contains(key) ? 0.55 : 0.9)
         sounds[key] = s
         return s
     }
@@ -127,6 +136,20 @@ private enum Synth {
                 let f = 420 + 500 * min(t / 0.03, 1)
                 return 0.6 * sin(2 * .pi * f * t) * exp(-t / 0.022)
             }
+        case "select":  // a light click, a touch brighter than hover
+            return render(0.035) { t, _ in (0.6 * sin(2 * .pi * 1250 * t) + 0.2 * sin(2 * .pi * 2500 * t)) * exp(-t / 0.009) }
+        case "open":    // a short chirp that rises
+            return render(0.05) { t, _ in
+                let f = 700 + 500 * (t / 0.05)
+                return 0.55 * sin(2 * .pi * f * t) * exp(-t / 0.018)
+            }
+        case "close":   // the same chirp, falling
+            return render(0.05) { t, _ in
+                let f = 1200 - 500 * (t / 0.05)
+                return 0.55 * sin(2 * .pi * f * t) * exp(-t / 0.018)
+            }
+        case "section": // lower and rounder: a knock on wood
+            return render(0.06) { t, _ in (0.7 * sin(2 * .pi * 420 * t) + 0.15 * sin(2 * .pi * 1260 * t)) * exp(-t / 0.016) }
         case "hover":   // the softest touch: a short, low tap
             return render(0.03) { t, _ in 0.6 * sin(2 * .pi * 900 * t) * exp(-t / 0.008) }
         case "tick":    // a small wooden click: short, but long enough to hear
