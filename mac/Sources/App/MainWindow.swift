@@ -862,15 +862,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             } else if !FileManager.default.fileExists(atPath: p) {
                 emptyState.show("No folder at that path", "\u{201C}\(p)\u{201D} doesn't exist. It may have been moved or renamed. Press Command-L to try another path.", figure: .missing)
             } else {
-                emptyState.show("Can't open this folder", err, figure: .denied)
+                emptyState.show("Can't open this folder", accessDenied(p) ? MainWindowController.privacyHelp : err, figure: .denied)
             }
         } else if searching {
             if hits.isEmpty && searchDone {
                 emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Spotlight and the filename index found nothing with that in its name, here or in any folder inside.", figure: .noMatches)
             } else { emptyState.isHidden = true }
+        } else if !model.isLoading && model.entries.isEmpty && accessDenied(model.path) {
+            emptyState.show("File Scout isn't allowed in here", MainWindowController.privacyHelp, figure: .denied)
         } else if !model.isLoading && model.entries.isEmpty {
-            if !model.showHidden && folderHasHiddenItems(model.path) {
-                emptyState.show("Only hidden items here", "Everything in this folder is hidden. Press Shift-Command-. to show hidden items.", figure: .allHidden)
+            let hidden = model.showHidden ? [] : hiddenItems(model.path)
+            if !hidden.isEmpty {
+                let names = hidden.prefix(3).joined(separator: ", ") + (hidden.count > 3 ? " and \(hidden.count - 3) more" : "")
+                emptyState.show("Only hidden items here", "\(names). Press ⇧⌘. (Shift, Command and the full stop key) or View › Show hidden files to see them.", figure: .allHidden)
             } else {
                 emptyState.show("This folder is empty", "Files you add here show up straight away.", figure: .empty)
             }
@@ -879,21 +883,34 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
     }
 
+    static let privacyHelp = "macOS is keeping File Scout out of this folder. Open System Settings › Privacy & Security › Files and Folders (or Full Disk Access), turn File Scout on, then press ⌘R. After an update you may need to turn it off and on again."
+
+    /// macOS privacy (or plain permissions) blocks reading this folder.
+    private func accessDenied(_ p: String) -> Bool {
+        guard let d = opendir(p) else { return errno == EPERM || errno == EACCES }
+        closedir(d)
+        return false
+    }
+
     /// "/Volumes/Name" for any path inside a mounted volume.
     private func volumeRoot(_ p: String) -> String {
         let parts = p.split(separator: "/", omittingEmptySubsequences: true)
         return parts.count >= 2 ? "/" + parts[0] + "/" + parts[1] : p
     }
 
-    /// Whether a folder that shows no items has hidden ones. Stops at the first.
-    private func folderHasHiddenItems(_ p: String) -> Bool {
-        guard let d = opendir(p) else { return false }
+    /// The hidden items in a folder that shows none, leaving out the ones macOS
+    /// keeps everywhere (.DS_Store, .localized, Icon\r): a folder holding only
+    /// those is simply empty. Stops after a few.
+    private func hiddenItems(_ p: String) -> [String] {
+        guard let d = opendir(p) else { return [] }
         defer { closedir(d) }
-        while let e = readdir(d) {
+        let system: Set<String> = [".", "..", ".DS_Store", ".localized", "Icon\r", ".com.apple.timemachine.donotpresent"]
+        var out: [String] = []
+        while let e = readdir(d), out.count < 8 {
             let name = withUnsafeBytes(of: e.pointee.d_name) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
-            if name != "." && name != ".." { return true }
+            if !system.contains(name) { out.append(name) }
         }
-        return false
+        return out
     }
 
     func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {

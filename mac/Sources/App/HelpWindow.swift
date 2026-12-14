@@ -121,7 +121,7 @@ final class HelpWindow: NSWindowController {
             ("⌘↓  Return", "Open"), ("⌘L  ⇧⌘G", "Type or paste a path"), ("⌘F", "Search"),
             ("⌘C  ⌘X  ⌘V", "Copy, cut, paste files"), ("⌥⌘C", "Copy path"), ("⌥⌘V", "Move the copied files here"),
             ("⌘D", "Add to (or remove from) Favorites"), ("⌘A", "Select all"),
-            ("⇧⌘.", "Show hidden files"), ("⌘R", "Reload"), ("⌘/", "This guide, at Shortcuts"),
+            ("⇧⌘.", "Show hidden files (Shift, Command, full stop)"), ("⌘R", "Reload"), ("⌘/", "This guide, at Shortcuts"),
             ("⌥ while dragging", "Copy instead of move"),
         ])
         return out
