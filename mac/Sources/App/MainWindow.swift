@@ -301,6 +301,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         content.addSubview(stack, positioned: .above, relativeTo: nil)
         historyStack = stack
         stack.appear()
+        Feedback.shared.play(.open)
         flash("\(two(stack.count)) back · \(tracking ? "release on one" : "↑↓ return")")
 
         if tracking {
@@ -326,6 +327,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         if window?.firstResponder === stack { window?.makeFirstResponder(table) }
         stack.dismiss {}
         guard let k = k else { caption.stringValue = ""; return }
+        Feedback.shared.play(.jump)
         jumpBack(k + 1)
     }
 
@@ -356,6 +358,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
     @objc func goHome() { go(to: NSHomeDirectory()) }
     @objc func reload() { model.reload() }
+    @objc func toggleSounds(_ sender: NSMenuItem) {
+        Feedback.shared.soundsOn.toggle()
+        if Feedback.shared.soundsOn { Feedback.shared.play(.clip) }
+        flash(Feedback.shared.soundsOn ? "sounds on" : "sounds off")
+    }
+    @objc func toggleHaptics(_ sender: NSMenuItem) {
+        Feedback.shared.hapticsOn.toggle()
+        flash(Feedback.shared.hapticsOn ? "haptics on" : "haptics off")
+    }
     @objc func toggleHidden(_ sender: NSMenuItem) {
         model.showHidden.toggle()
         sender.state = model.showHidden ? .on : .off
@@ -482,8 +493,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     @objc func copy(_ sender: Any?) {
         let paths = selectedPaths()
-        guard !paths.isEmpty else { NSSound.beep(); return }
+        guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
         FileClipboard.copy(paths)
+        Feedback.shared.play(.clip)
         table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<table.numberOfRows), columnIndexes: [0])
         // A hairline runs under each copied row, 50 ms apart.
         let x = table.rect(ofColumn: 0).minX + 30
@@ -495,8 +507,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     @objc func cut(_ sender: Any?) {
         let paths = selectedPaths()
-        guard !paths.isEmpty else { NSSound.beep(); return }
+        guard !paths.isEmpty else { Feedback.shared.play(.fail); return }
         FileClipboard.copy(paths, cut: true)
+        Feedback.shared.play(.clip)
         table.reloadData()
         flash(paths.count == 1 ? "cut \((paths[0] as NSString).lastPathComponent) · paste to move" : "cut \(paths.count) · paste to move")
     }
@@ -522,7 +535,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     private func pasteFiles(move: Bool) {
         if FileClipboard.fileURLs().isEmpty {
-            if let p = FileClipboard.pastedPath() { goToPath(p) } else { NSSound.beep() }
+            if let p = FileClipboard.pastedPath() { goToPath(p) } else { Feedback.shared.play(.fail) }
             return
         }
         guard !searching, !model.path.isEmpty else { flash("open a folder to paste into"); return }
@@ -537,6 +550,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 if !rows.isEmpty { self.table.selectRowIndexes(rows, byExtendingSelection: false); self.selectAfterChange = [] }
             }
             self.table.reloadData()
+            Feedback.shared.play(r.failed.isEmpty ? .clip : .fail)
             if let f = r.failed.first {
                 self.flash("couldn't paste \(f.0): \(f.1)")
             } else {
@@ -550,6 +564,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleSounds(_:)): item.state = Feedback.shared.soundsOn ? .on : .off; return true
+        case #selector(toggleHaptics(_:)): item.state = Feedback.shared.hapticsOn ? .on : .off; return true
         case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0
         case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
         case #selector(pasteMove(_:)): return !FileClipboard.fileURLs().isEmpty && !searching
@@ -952,6 +968,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         FileClipboard.transfer(urls, into: folder, move: move) { [weak self] r in
             guard let self = self else { return }
             landed()
+            Feedback.shared.play(r.failed.isEmpty ? (move ? .moved : .copied) : .fail)
             if let f = r.failed.first { self.flash("couldn't \(move ? "move" : "copy") \(f.0): \(f.1)"); return }
             let place = (folder as NSString).lastPathComponent
             let what = r.done.count == 1 ? (r.done[0] as NSString).lastPathComponent : "\(r.done.count)"

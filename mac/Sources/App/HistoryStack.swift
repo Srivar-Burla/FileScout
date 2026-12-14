@@ -138,6 +138,7 @@ final class HistoryStack: NSView {
     func select(_ k: Int) {
         guard k != pick, k >= 0, k < cards.count else { return }
         pick = k
+        Feedback.shared.play(.pick)
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = reduce ? 0 : 0.7

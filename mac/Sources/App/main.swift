@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.3"
+let appVersion = "0.3.1"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -100,6 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu("View", [
             item("Show hidden files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
             item("Reload", #selector(MainWindowController.reload), "r"),
+            .separator(),
+            item("Sounds", #selector(MainWindowController.toggleSounds(_:)), ""),
+            item("Haptics", #selector(MainWindowController.toggleHaptics(_:)), ""),
         ])
         menu("Go", [
             item("Back", #selector(MainWindowController.goBack), "["),

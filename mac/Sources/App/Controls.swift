@@ -593,12 +593,14 @@ final class SpringLoader {
         key = path
         guard let path = path else { return }
         self.row = row
+        Feedback.shared.play(.aim)
         row?.dropTarget = true
         row?.startSpring(SpringLoader.delay)
         timer = Timer.scheduledTimer(withTimeInterval: SpringLoader.delay, repeats: false) { [weak self] _ in
             self?.row?.stopSpring()
             self?.row?.dropTarget = false
             self?.row = nil
+            Feedback.shared.play(.spring)
             fire(path)     // `key` stays, so the same folder doesn't fire again
         }
     }
