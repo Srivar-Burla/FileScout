@@ -608,16 +608,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     /// Shows the Linework empty state when the list has nothing to show.
     private func updateEmptyState() {
         if let err = lastError, !searching {
-            emptyState.show("Can't open this folder", err, figure: .padlock)
+            let p = model.path
+            if p.hasPrefix("/Volumes/"), !FileManager.default.fileExists(atPath: volumeRoot(p)) {
+                emptyState.show("This drive isn't connected", "Plug it back in, or reconnect to the server, and File Scout opens it here.", figure: .unplugged)
+            } else if !FileManager.default.fileExists(atPath: p) {
+                emptyState.show("No folder at that path", "\u{201C}\(p)\u{201D} doesn't exist. It may have been moved or renamed. Press Command-L to try another path.", figure: .missing)
+            } else {
+                emptyState.show("Can't open this folder", err, figure: .denied)
+            }
         } else if searching {
             if hits.isEmpty && searchDone {
-                emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Spotlight and the filename index found nothing with that in its name, here or in any folder inside.", figure: .signpost)
+                emptyState.show("No matches for \u{201C}\(searchField.stringValue)\u{201D}", "Spotlight and the filename index found nothing with that in its name, here or in any folder inside.", figure: .noMatches)
             } else { emptyState.isHidden = true }
         } else if !model.isLoading && model.entries.isEmpty {
-            emptyState.show("This folder is empty", model.showHidden ? "Files you add here show up straight away." : "Files you add here show up straight away. Hidden items aren't shown: press Shift-Command-. to see them.", figure: .emptyFolder)
+            if !model.showHidden && folderHasHiddenItems(model.path) {
+                emptyState.show("Only hidden items here", "Everything in this folder is hidden. Press Shift-Command-. to show hidden items.", figure: .allHidden)
+            } else {
+                emptyState.show("This folder is empty", "Files you add here show up straight away.", figure: .empty)
+            }
         } else {
             emptyState.isHidden = true
         }
+    }
+
+    /// "/Volumes/Name" for any path inside a mounted volume.
+    private func volumeRoot(_ p: String) -> String {
+        let parts = p.split(separator: "/", omittingEmptySubsequences: true)
+        return parts.count >= 2 ? "/" + parts[0] + "/" + parts[1] : p
+    }
+
+    /// Whether a folder that shows no items has hidden ones. Stops at the first.
+    private func folderHasHiddenItems(_ p: String) -> Bool {
+        guard let d = opendir(p) else { return false }
+        defer { closedir(d) }
+        while let e = readdir(d) {
+            let name = withUnsafeBytes(of: e.pointee.d_name) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            if name != "." && name != ".." { return true }
+        }
+        return false
     }
 
     func tableView(_ tv: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {

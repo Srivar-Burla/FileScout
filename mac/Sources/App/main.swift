@@ -121,6 +121,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Debug: `--figures out.png` draws every empty-state figure, at rest and
+/// answering a pointer, in light and dark, to one PNG, and quits. It draws into a
+/// bitmap directly, so it needs no window and no screen recording.
+func renderFigureSheet(to path: String) {
+    let cw = 400, ch = 320, cols = EmptyKind.allCases.count, rows = 4
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: cw * cols, pixelsHigh: ch * rows, bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                     bytesPerRow: 0, bitsPerPixel: 0),
+          let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ctx
+    let cg = ctx.cgContext
+    cg.translateBy(x: 0, y: CGFloat(ch * rows))
+    cg.scaleBy(x: 1, y: -1)
+    let states: [(dark: Bool, pointed: Bool)] = [(false, false), (false, true), (true, false), (true, true)]
+    for (r, st) in states.enumerated() {
+        NSAppearance(named: st.dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            for (c, kind) in EmptyKind.allCases.enumerated() {
+                let rect = CGRect(x: c * cw, y: r * ch, width: cw, height: ch)
+                cg.setFillColor(Theme.bg.cgColor)
+                cg.fill(rect)
+                let s = kind.make()
+                if st.pointed {
+                    s.point(CGPoint(x: 270, y: 110))
+                    for _ in 0..<240 { _ = s.tick(1.0 / 60) }
+                }
+                SketchView.render(s, in: cg, box: rect)
+            }
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
+
+if let i = CommandLine.arguments.firstIndex(of: "--figures"), i + 1 < CommandLine.arguments.count {
+    renderFigureSheet(to: CommandLine.arguments[i + 1])
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

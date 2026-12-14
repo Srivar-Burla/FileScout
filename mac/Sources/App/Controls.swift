@@ -275,33 +275,43 @@ final class LineHeaderCell: NSTableHeaderCell {
 
 /// Linework EmptyState: a 14px/500 title and a 13px ink-muted line below it.
 final class EmptyStateView: NSView {
-    let figure = FigureView(.emptyFolder)
+    let figure = SketchView(frame: .zero)
+    private(set) var kind: EmptyKind?
     private let title = NSTextField(labelWithString: "")
     private let body = NSTextField(wrappingLabelWithString: "")
+    /// The figure's read-out, in the corner, as the pointer moves it.
+    private let corner = NSTextField(labelWithString: "rest")
     override init(frame: NSRect) {
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
         title.font = Theme.heading; title.textColor = Theme.ink; title.alignment = .center
         body.font = Theme.sans(13); body.textColor = Theme.inkMuted; body.alignment = .center
         body.preferredMaxLayoutWidth = 360
-        figure.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        figure.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        corner.font = Theme.mono(11); corner.textColor = Theme.inkFaint
+        corner.translatesAutoresizingMaskIntoConstraints = false
+        figure.translatesAutoresizingMaskIntoConstraints = false
+        figure.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        figure.heightAnchor.constraint(equalToConstant: 176).isActive = true
+        figure.onCaption = { [weak self] c in self?.corner.stringValue = c }
         let stack = NSStackView(views: [figure, title, body])
         stack.orientation = .vertical
         stack.spacing = Theme.Space.s2
-        stack.setCustomSpacing(Theme.Space.s4, after: figure)
+        stack.setCustomSpacing(Theme.Space.s3, after: figure)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        addSubview(corner)
         figure.track(self)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -Theme.Space.s6),
             body.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+            corner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.Space.s3),
+            corner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Theme.Space.s2),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ t: String, _ b: String, figure kind: FigureKind) {
-        if figure.kind != kind || isHidden { figure.kind = kind }
+    func show(_ t: String, _ b: String, figure k: EmptyKind) {
+        if kind != k || figure.sketch == nil { kind = k; figure.sketch = k.make() }
         title.stringValue = t; body.stringValue = b; isHidden = false
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }   // clicks go to the list
