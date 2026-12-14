@@ -7,6 +7,7 @@ final class HomeView: NSScrollView {
     var onOpen: ((String) -> Void)?           // folder: go there; file: open it
     var onReveal: ((String) -> Void)?         // show a file in its folder
     var onCaption: ((String) -> Void)?
+    var onSummary: ((String) -> Void)?
     var dropOperation: ((NSDraggingInfo, String) -> NSDragOperation)?
     var onDrop: (([URL], String, NSDragOperation) -> Void)?
     var extendMenu: ((NSMenu, String) -> Void)?    // the shared items: Open With, Get Info, Share…
@@ -176,6 +177,7 @@ fileprivate final class HomeCanvas: NSView {
 
     private func updateSummary() {
         summary = "\(tiles.count) places · \(drives.count) drives"
+        home?.onSummary?(summary)      // the status line follows as drives fill in
     }
 
     // MARK: recent files, from Spotlight

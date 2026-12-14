@@ -189,6 +189,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         homeView.onOpen = { [weak self] p in self?.openFromHome(p) }
         homeView.onReveal = { [weak self] p in self?.goToPath(p) }
         homeView.onCaption = { [weak self] c in self?.flash(c) }
+        homeView.onSummary = { [weak self] t in if self?.atHome == true { self?.statusLeft.stringValue = t } }
         homeView.dropOperation = { [weak self] info, folder in self?.dropOperation(info, into: folder) ?? [] }
         homeView.onDrop = { [weak self] urls, folder, op in self?.drop(urls, into: folder, operation: op) {} }
         copyPathButton.target = self; copyPathButton.action = #selector(copyPathButtonTapped)
