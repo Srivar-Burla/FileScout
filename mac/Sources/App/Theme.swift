@@ -89,11 +89,18 @@ final class FillView: NSView {
     var bottomLine = false
     var topLine = false
     var rightLine = false
-    init(_ fill: NSColor) { self.fill = fill; super.init(frame: .zero) }
+    init(_ fill: NSColor) {
+        self.fill = fill
+        super.init(frame: .zero)
+        // Since the macOS 14 SDK views don't clip by default, and AppKit can hand
+        // draw(_:) a dirty rect far bigger than the view. Filling that rect painted
+        // this band's colour over the whole window and hid the top and status bars.
+        if #available(macOS 14.0, *) { clipsToBounds = true }
+    }
     required init?(coder: NSCoder) { fatalError() }
     override var isOpaque: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        fill.setFill(); dirtyRect.fill()
+        fill.setFill(); dirtyRect.intersection(bounds).fill()
         Theme.line.setFill()
         let px = 1 / (window?.backingScaleFactor ?? 2)
         if bottomLine { NSRect(x: 0, y: 0, width: bounds.width, height: px).fill() }
