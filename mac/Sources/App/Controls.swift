@@ -462,9 +462,16 @@ final class LidIcon: NSView {
         flap.line(to: NSPoint(x: 12.7, y: 12))
         flap.curve(to: NSPoint(x: 12, y: 12.5), controlPoint1: NSPoint(x: 12.6, y: 12.3), controlPoint2: NSPoint(x: 12.3, y: 12.5))
         flap.close()
-        // x' = x + k (y - 12.5), y' = y - 1.6 lid: a skew about the hinge, then a lift.
-        let k = tan(-14 * CGFloat.pi / 180 * lid)
-        flap.transform(using: AffineTransform(m11: 1, m12: 0, m21: k, m22: 1, tX: -12.5 * k, tY: -1.6 * lid))
+        // The flap turns about its hinge, the bottom edge (y = 12.5), falling open
+        // toward you: the hinge never moves, the top edge comes down and, being
+        // nearer, a little wider.
+        let theta = 62 * CGFloat.pi / 180 * lid
+        let hinge: CGFloat = 12.5, cx: CGFloat = 8.35, height: CGFloat = 12.5 - 6.9
+        LidIcon.map(flap) { p in
+            let d = hinge - p.y                              // distance above the hinge
+            let widen = 1 + 0.16 * sin(theta) * d / height   // nearer, so wider
+            return NSPoint(x: cx + (p.x - cx) * widen, y: hinge - d * cos(theta))
+        }
         back.transform(using: t)
         flap.transform(using: t)
         for p in [back, flap] {
@@ -475,6 +482,22 @@ final class LidIcon: NSView {
         Theme.sunken.setFill()   // the tree's ground: the flap hides the back behind it
         flap.fill()
         flap.stroke()
+    }
+}
+
+extension LidIcon {
+    /// Moves every point of a path through `f` (curves keep their control points mapped too).
+    static func map(_ path: NSBezierPath, _ f: (NSPoint) -> NSPoint) {
+        var pts = [NSPoint](repeating: .zero, count: 3)
+        for i in 0..<path.elementCount {
+            let kind = path.element(at: i, associatedPoints: &pts)
+            // By raw value, so it reads the same on every SDK: 2 is a cubic curve,
+            // 3 closes the path, 4 is a quadratic curve, the rest carry one point.
+            let n = [2: 3, 3: 0, 4: 2][Int(kind.rawValue)] ?? 1
+            guard n > 0 else { continue }
+            for j in 0..<n { pts[j] = f(pts[j]) }
+            path.setAssociatedPoints(&pts, at: i)
+        }
     }
 }
 

@@ -676,12 +676,14 @@ fileprivate final class TileFolder: NSView {
         }
         lines.lineWidth = 1; lines.lineCapStyle = .round
         Theme.inkFaint.setStroke(); lines.stroke()
-        // The front: tips forward a little past 0.6, so the folder opens to a drop.
-        let tip = max(0, peek - 0.6) / 0.4 * 3
+        // The front turns about its hinge (the bottom edge) past 0.6, so the folder
+        // opens toward you to take a drop: the bottom stays, the top comes down and wider.
+        let theta = max(0, peek - 0.6) / 0.4 * (40 * CGFloat.pi / 180)
+        let topY = 26 - 12.5 * cos(theta), spread = 1.5 * sin(theta)
         let front = NSBezierPath()
         front.move(to: NSPoint(x: 4, y: 26))
-        front.line(to: NSPoint(x: 4 - tip * 0.4, y: 13.5 + tip))
-        front.line(to: NSPoint(x: 28 + tip * 0.4, y: 13.5 + tip))
+        front.line(to: NSPoint(x: 4 - spread, y: topY))
+        front.line(to: NSPoint(x: 28 + spread, y: topY))
         front.line(to: NSPoint(x: 28, y: 26))
         front.close()
         front.lineWidth = lw; front.lineJoinStyle = .round
