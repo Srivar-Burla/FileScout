@@ -21,7 +21,6 @@ final class HomeView: NSScrollView {
         autohidesScrollers = true
         drawsBackground = true
         backgroundColor = Theme.bg
-        contentView.postsBoundsChangesNotifications = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
