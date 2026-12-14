@@ -74,7 +74,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         plate.wantsLayer = true
         plate.layer?.zPosition = -1
         outline.addSubview(plate, positioned: .below, relativeTo: nil)
-        outline.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        // On the scroll view, not the outline: NSTableView resets its own tracking areas,
+        // which dropped this one, so the tree never saw the pointer.
+        scroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -177,6 +179,15 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         }
     }
 
+    /// For the self-check: the selected row draws itself as selected, and the
+    /// pointer tracking that drives hover is still attached.
+    var selectionVisible: Bool {
+        let r = outline.selectedRow
+        guard r >= 0, let rv = outline.rowView(atRow: r, makeIfNecessary: false) as? LineRowView else { return false }
+        return rv.isSelected && !rv.plateMarksSelection
+    }
+    var hoverTracked: Bool { scroll.trackingAreas.contains { $0.owner === self && $0.options.contains(.mouseMoved) } }
+
     /// The folder selected in the tree, for the sync self-check.
     var selectedPath: String? { (outline.item(atRow: outline.selectedRow) as? Node)?.path }
 
@@ -276,6 +287,10 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// Moves the plate to the selected row: gliding on Linework's lift curve when
     /// the folder changes, at once when rows above it moved.
     private func placePlate(animated: Bool) {
+        // The plate sat behind the rows, and each row's background painted over it,
+        // so the open folder never showed. Rows draw their own selection now.
+        plate.isHidden = true
+        if plate.isHidden { return }
         let row = outline.selectedRow
         guard row >= 0 else { plate.isHidden = true; return }
         let r = outline.rect(ofRow: row).insetBy(dx: Theme.Space.s2, dy: 1)
@@ -520,7 +535,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ ov: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         let r = LineRowView()
         r.onSunkenGround = true
-        r.plateMarksSelection = true
+        r.plateMarksSelection = false   // the row draws its own selection: a plate behind rows was covered by their background
         r.inset = Theme.Space.s2
         return r
     }

@@ -305,7 +305,7 @@ final class LineRowView: NSTableRowView {
         if onSunkenGround {
             let path = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
             Theme.bg.setFill(); path.fill()
-            Theme.line.setStroke(); path.lineWidth = 1; path.stroke()
+            Theme.lineControl.setStroke(); path.lineWidth = 1; path.stroke()   // clear in light and dark
             return
         }
         let color: NSColor = focused ? Theme.hover : Theme.sunken

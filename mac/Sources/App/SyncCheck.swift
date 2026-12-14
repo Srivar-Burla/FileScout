@@ -44,6 +44,9 @@ extension MainWindowController {
         let total = steps.count
         func next() {
             guard !steps.isEmpty else {
+                let tracked = self.sidebar.hoverTracked
+                if !tracked { failed += 1 }
+                print(tracked ? "PASS  tree hover tracking attached" : "FAIL  tree hover tracking missing (hover can't show in the side panel)")
                 try? fm.removeItem(atPath: box)
                 print(failed == 0 ? "sync-check: all \(total) steps agree" : "sync-check: \(failed) step(s) out of sync")
                 fflush(stdout)
@@ -57,14 +60,15 @@ extension MainWindowController {
                 let listAt = self.atHome ? Home.key : self.model.path
                 let bar = self.pathBar.path
                 let tree = self.sidebar.selectedPath ?? "(nothing)"
-                let ok = listAt == want && bar == want && tree == want
+                let shown = self.sidebar.selectionVisible
+                let ok = listAt == want && bar == want && tree == want && shown
                 if ok || Date().timeIntervalSince(started) > 3 {
                     let ms = Int(Date().timeIntervalSince(started) * 1000)
                     if ok {
                         print("PASS  \(s.name)  (\(ms) ms)")
                     } else {
                         failed += 1
-                        print("FAIL  \(s.name): want \(want)\n      list \(listAt)\n      path bar \(bar)\n      tree \(tree)")
+                        print("FAIL  \(s.name): want \(want)\n      list \(listAt)\n      path bar \(bar)\n      tree \(tree)\n      tree selection drawn \(shown)")
                     }
                     fflush(stdout)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { next() }
