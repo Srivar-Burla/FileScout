@@ -107,8 +107,8 @@ final class HelpWindow: NSWindowController {
 
         heading("Sounds and haptics")
         line("Turn them on or off", "with the settings button (two sliders) in the top bar, next to Copy path, or in the Mac menu bar at the top of the screen: View › Sounds and View › Haptics. Haptics start on and sounds start off.")
-        line("Haptics", "need a Force Touch trackpad, with \u{201C}Force Click and haptic feedback\u{201D} on in System Settings › Trackpad. You feel them while your finger is on the trackpad: holding Back, picking a folder from the history stack, dragging onto a folder, and dropping.")
-        line("Sounds", "are short and quiet: a drop, a folder springing open, copy and paste, a jump back, and a low tone when something can't be done. They also follow System Settings › Sound › \u{201C}Play user interface sound effects\u{201D}.")
+        line("Haptics", "need a Force Touch trackpad, with \u{201C}Force Click and haptic feedback\u{201D} on in System Settings › Trackpad. You feel them while your finger is on the trackpad: a light tick as the pointer moves onto each file or folder, holding Back, picking a folder from the history stack, dragging onto a folder, and dropping.")
+        line("Sounds", "are short and quiet: a soft tap as the pointer moves onto a file or folder, a drop, a folder springing open, copy and paste, a jump back, and a low tone when something can't be done. They also follow System Settings › Sound › \u{201C}Play user interface sound effects\u{201D}.")
 
         heading("The status bar")
         line("", "The words at the bottom say what just happened or what the pointer is on: \u{201C}copied 3\u{201D}, \u{201C}moved report.pdf → Documents\u{201D}. The small bars show how fast recent folders opened.")

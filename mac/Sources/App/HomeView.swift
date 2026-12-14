@@ -284,7 +284,7 @@ fileprivate final class HomeTile: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseEntered(with e: NSEvent) { hovering = true }
+    override func mouseEntered(with e: NSEvent) { hovering = true; Feedback.shared.play(.hover) }
     override func mouseExited(with e: NSEvent) { hovering = false }
 
     /// Hover: a sheet rises out of the folder (what's inside, one click away).
@@ -402,7 +402,7 @@ fileprivate final class HomeRow: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseEntered(with e: NSEvent) { hovering = true; canvas?.say(path) }
+    override func mouseEntered(with e: NSEvent) { hovering = true; canvas?.say(path); Feedback.shared.play(.hover) }
     override func mouseExited(with e: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {

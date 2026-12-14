@@ -204,9 +204,18 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         guard row != hoverRow else { return }
         hoverRow = row
         liftLids()
+        hoverView?.hovered = false
+        hoverView = nil
+        if row >= 0, let n = outline.item(atRow: row) as? Node, !n.isGroup,
+           let rv = outline.rowView(atRow: row, makeIfNecessary: false) as? LineRowView {
+            rv.hovered = true
+            hoverView = rv
+            Feedback.shared.play(.hover)
+        }
     }
+    private weak var hoverView: LineRowView?
     @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids() }
+    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids(); hoverView?.hovered = false; hoverView = nil }
 
     /// The folder under the pointer lifts its flap fully, its neighbours a third,
     /// the next ones a tenth.

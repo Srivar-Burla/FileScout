@@ -229,6 +229,8 @@ final class LineRowView: NSTableRowView {
     var inset: CGFloat = 0
     /// In the tree: drawn with an ink ring while the list's pointer rests on this folder.
     var peek = false { didSet { if peek != oldValue { needsDisplay = true } } }
+    /// The pointer is on this row: a quiet hover fill (selection still wins).
+    var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
     /// In the tree a gliding plate marks the open folder, so rows draw no selection.
     var plateMarksSelection = false
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
@@ -254,6 +256,13 @@ final class LineRowView: NSTableRowView {
 
     override func drawBackground(in dirtyRect: NSRect) {
         super.drawBackground(in: dirtyRect)
+        if hovered && !isSelected {
+            let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0)
+            (onSunkenGround ? Theme.hover : Theme.sunken).setFill()
+            if inset > 0 {
+                NSBezierPath(roundedRect: r, xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm).fill()
+            } else { r.fill() }
+        }
         guard peek else { return }
         let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0).insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: r, xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
@@ -364,6 +373,7 @@ final class LineRowView: NSTableRowView {
         dropTarget = false
         stopSpring()
         peek = false
+        hovered = false
     }
 
     /// Copy feedback: a hairline runs along the bottom of the row from `x`, then fades.

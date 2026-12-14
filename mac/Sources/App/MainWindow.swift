@@ -546,7 +546,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let row = table.row(at: table.convert(event.locationInWindow, from: nil))
         guard row != hoverRow else { return }
         hoverRow = row
+        (hoverView as? LineRowView)?.hovered = false
+        hoverView = row >= 0 ? table.rowView(atRow: row, makeIfNecessary: false) : nil
+        (hoverView as? LineRowView)?.hovered = true
         guard row >= 0, let hit = path(ofRow: row) else { clearHover(); return }
+        Feedback.shared.play(.hover)
         let (p, e) = hit
         flashTimer?.invalidate()
         caption.stringValue = "\(two(row + 1)) / \(two(table.numberOfRows))"
@@ -560,7 +564,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { hoverRow = -1; clearHover() }
+    private weak var hoverView: NSView?
+
     private func clearHover() {
+        (hoverView as? LineRowView)?.hovered = false
+        hoverView = nil
         sidebar.peek(nil)
         pathBar.preview(nil)
         if caption.stringValue.contains(" / ") { caption.stringValue = "" }

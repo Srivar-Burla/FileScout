@@ -14,10 +14,11 @@ enum Cue {
     case clip       // copy, cut, paste
     case jump       // jump from the history stack
     case fail       // something couldn't be done
+    case hover      // the pointer moves onto a file or folder (Srivar asked for this)
 
     fileprivate var haptic: NSHapticFeedbackManager.FeedbackPattern? {
         switch self {
-        case .pick, .aim: return .alignment
+        case .pick, .aim, .hover: return .alignment
         case .open, .spring: return .levelChange
         case .moved, .copied: return .generic
         default: return nil
@@ -54,7 +55,7 @@ final class Feedback {
     /// Debug: writes each sound as a WAV file into `dir` (--write-sounds).
     static func writeSounds(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        for k in ["thunk", "pluck", "pop", "tick", "swish", "fail"] {
+        for k in ["thunk", "pluck", "pop", "tick", "swish", "fail", "hover"] {
             try? Synth.wav(Synth.samples(k)).write(to: URL(fileURLWithPath: dir + "/" + k + ".wav"))
         }
         let ui = UserDefaults.standard.object(forKey: "com.apple.sound.uiaudio.enabled")
@@ -62,7 +63,16 @@ final class Feedback {
         fflush(stdout)
     }
 
+    private var lastHover: CFTimeInterval = 0
+
     func play(_ cue: Cue) {
+        if cue == .hover {
+            // At most one every 70 ms, so a fast sweep across rows is a soft
+            // patter, not a buzz.
+            let now = CACurrentMediaTime()
+            if now - lastHover < 0.07 { return }
+            lastHover = now
+        }
         if hapticsOn, let h = cue.haptic {
             NSHapticFeedbackManager.defaultPerformer.perform(h, performanceTime: .now)
         }
@@ -82,6 +92,7 @@ final class Feedback {
         case .spring: return "pop"
         case .clip: return "tick"
         case .jump: return "swish"
+        case .hover: return "hover"
         case .fail: return "fail"
         default: return nil
         }
@@ -90,7 +101,7 @@ final class Feedback {
     private func sound(_ key: String) -> NSSound {
         if let s = sounds[key] { return s }
         let s = NSSound(data: Synth.wav(Synth.samples(key))) ?? NSSound()
-        s.volume = 0.9
+        s.volume = key == "hover" ? 0.35 : 0.9
         sounds[key] = s
         return s
     }
@@ -116,6 +127,8 @@ private enum Synth {
                 let f = 420 + 500 * min(t / 0.03, 1)
                 return 0.6 * sin(2 * .pi * f * t) * exp(-t / 0.022)
             }
+        case "hover":   // the softest touch: a short, low tap
+            return render(0.03) { t, _ in 0.6 * sin(2 * .pi * 900 * t) * exp(-t / 0.008) }
         case "tick":    // a small wooden click: short, but long enough to hear
             return render(0.06) { t, _ in
                 (0.7 * sin(2 * .pi * 1500 * t) + 0.3 * sin(2 * .pi * 3000 * t)) * exp(-t / 0.014)

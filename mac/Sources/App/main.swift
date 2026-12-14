@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.4.6"
+let appVersion = "0.4.7"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
