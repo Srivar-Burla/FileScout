@@ -22,8 +22,25 @@ PASS_FILE="$SIGN_DIR/keychain-password"
 NAME="File Scout Local Signing"
 OPENSSL=/usr/bin/openssl   # Apple's LibreSSL: its .p12 files import cleanly
 
+trust() {   # $1 = certificate file. macOS asks for your LOGIN password here.
+  security unlock-keychain -p "$(cat "$PASS_FILE")" "$KC"
+  echo "macOS will ask for your login password once, to trust this certificate for code signing."
+  if security add-trusted-cert -r trustRoot -p codeSign "$1"; then
+    echo "Trusted for code signing."
+  else
+    echo "(Not marked as trusted. File Scout can usually still sign with it; setup will say if not.)"
+  fi
+  security lock-keychain "$KC"
+}
+
 if [ -f "$KC" ] && [ -f "$PASS_FILE" ]; then
   echo "The File Scout signing certificate already exists."
+  if [ "$1" = "--trust" ]; then
+    T="$(mktemp -d)"
+    security unlock-keychain -p "$(cat "$PASS_FILE")" "$KC"
+    security find-certificate -c "$NAME" -p "$KC" > "$T/cert.pem" && trust "$T/cert.pem"
+    rm -rf "$T"
+  fi
   exit 0
 fi
 
@@ -65,14 +82,8 @@ security unlock-keychain -p "$PASS" "$KC"
 security import "$TMP/id.p12" -k "$KC" -P "$PASS" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KC" >/dev/null
 
-echo "macOS will ask for your password once, to trust this certificate for code signing."
 set +e
-if security add-trusted-cert -r trustRoot -p codeSign -k "$KC" "$TMP/cert.pem"; then
-  echo "Trusted for code signing."
-else
-  echo "(Not marked as trusted. File Scout can usually still sign with it; setup will say if not.)"
-fi
-
+trust "$TMP/cert.pem"
 echo
 echo "Done. Run \"Set up File Scout.command\" to rebuild File Scout with this signature."
 echo "Allow folder access once more after that rebuild; later updates keep it."
