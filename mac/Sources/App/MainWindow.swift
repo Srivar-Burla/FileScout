@@ -32,6 +32,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var selectAfterChange: Set<String> = []
     let statusLeft = NSTextField(labelWithString: "")
     let statusRight = NSTextField(labelWithString: "")
+    /// The read-out: what just happened or what the pointer is on, in a few mono
+    /// words where the eye already is. It replaces toasts.
+    let caption = NSTextField(labelWithString: "")
+    private var hoverRow = -1
     let backButton = GhostButton(.back, "Back")
     let forwardButton = GhostButton(.forward, "Forward")
     let upButton = GhostButton(.up, "Enclosing folder")
@@ -135,7 +139,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         statusLeft.font = Theme.caption; statusLeft.textColor = Theme.inkMuted
         statusRight.font = Theme.mono(12); statusRight.textColor = Theme.inkMuted
         statusRight.alignment = .right
-        let sbar = NSStackView(views: [statusLeft, NSView(), speedBars, statusRight])
+        caption.font = Theme.mono(12); caption.textColor = Theme.ink
+        caption.lineBreakMode = .byTruncatingMiddle
+        caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let sbar = NSStackView(views: [statusLeft, NSView(), caption, speedBars, statusRight])
+        sbar.setCustomSpacing(Theme.Space.s4, after: caption)
         sbar.translatesAutoresizingMaskIntoConstraints = false
         status.addSubview(sbar)
 
@@ -176,6 +184,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         tableScroll.autohidesScrollers = true
         tableScroll.drawsBackground = true
         tableScroll.backgroundColor = Theme.bg
+        tableScroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
 
         NSLayoutConstraint.activate([
             top.topAnchor.constraint(equalTo: content.topAnchor),
@@ -242,7 +251,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         model.open(p)
         table.reloadData()
         table.scrollRowToVisible(0)
-        pathBar.show(p)
+        pathBar.show(p, relay: true)
+        hoverRow = -1
         window?.title = (p as NSString).lastPathComponent
         searchField.placeholder = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
         statusLeft.stringValue = "Reading…"
@@ -345,16 +355,58 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.selectedRowIndexes.compactMap { path(ofRow: $0)?.0 }
     }
 
-    /// A short note in the status bar that fades back to the timing.
+    /// A few words in the caption, which clear after a moment.
     private func flash(_ text: String) {
-        let previous = statusRight.stringValue
-        statusRight.stringValue = text
-        statusRight.textColor = Theme.ink
+        caption.stringValue = text
         flashTimer?.invalidate()
-        flashTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+        flashTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+            guard let self = self, self.caption.stringValue == text else { return }
+            self.caption.stringValue = ""
+        }
+    }
+
+    private func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+
+    // MARK: pointer over the list: caption, tree peek, path preview
+
+    override func mouseMoved(with event: NSEvent) {
+        let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+        guard row != hoverRow else { return }
+        hoverRow = row
+        guard row >= 0, let hit = path(ofRow: row) else { clearHover(); return }
+        let (p, e) = hit
+        flashTimer?.invalidate()
+        caption.stringValue = "\(two(row + 1)) / \(two(table.numberOfRows))"
+        if e.isFolder && !searching {
+            sidebar.peek(p)
+            pathBar.preview(e.name)
+        } else {
+            sidebar.peek(nil)
+            pathBar.preview(nil)
+        }
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { hoverRow = -1; clearHover() }
+    private func clearHover() {
+        sidebar.peek(nil)
+        pathBar.preview(nil)
+        if caption.stringValue.contains(" / ") { caption.stringValue = "" }
+    }
+
+    /// The rows whose names are given glow and fade, 50 ms apart, a frame after
+    /// they are drawn. Nothing moves; only their background changes.
+    private func glow(_ names: Set<String>) {
+        guard !names.isEmpty, !searching else { return }
+        let rows = model.entries.indices.filter { names.contains(model.entries[$0].name) }
+        guard !rows.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            if self.statusRight.stringValue == text { self.statusRight.stringValue = previous }
-            self.statusRight.textColor = Theme.inkMuted
+            let visible = self.table.rows(in: self.table.visibleRect)
+            var k = 0
+            for r in rows where r >= visible.location && r < visible.location + visible.length {
+                (self.table.rowView(atRow: r, makeIfNecessary: false) as? LineRowView)?.glow(delay: Double(k) * 0.05)
+                k += 1
+            }
         }
     }
 
@@ -363,7 +415,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard !paths.isEmpty else { NSSound.beep(); return }
         FileClipboard.copy(paths)
         table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<table.numberOfRows), columnIndexes: [0])
-        flash(paths.count == 1 ? "Copied \((paths[0] as NSString).lastPathComponent)" : "Copied \(paths.count) items")
+        // A hairline runs under each copied row, 50 ms apart.
+        let x = table.rect(ofColumn: 0).minX + 30
+        for (k, r) in table.selectedRowIndexes.enumerated() {
+            (table.rowView(atRow: r, makeIfNecessary: false) as? LineRowView)?.ripple(from: x, delay: Double(k) * 0.05)
+        }
+        flash(paths.count == 1 ? "copied \((paths[0] as NSString).lastPathComponent)" : "copied \(paths.count)")
     }
 
     @objc func cut(_ sender: Any?) {
@@ -371,14 +428,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard !paths.isEmpty else { NSSound.beep(); return }
         FileClipboard.copy(paths, cut: true)
         table.reloadData()
-        flash(paths.count == 1 ? "Cut \((paths[0] as NSString).lastPathComponent): paste to move it" : "Cut \(paths.count) items: paste to move them")
+        flash(paths.count == 1 ? "cut \((paths[0] as NSString).lastPathComponent) · paste to move" : "cut \(paths.count) · paste to move")
     }
 
     @objc func copyPath(_ sender: Any?) {
         let paths = selectedPaths()
         let list = paths.isEmpty ? [model.path] : paths
         FileClipboard.copyPaths(list)
-        flash(list.count == 1 ? "Copied \(list[0])" : "Copied \(list.count) paths")
+        flash(list.count == 1 ? "copied path \(list[0])" : "copied \(list.count) paths")
     }
 
     @objc func copyPathButtonTapped() {
@@ -398,9 +455,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if let p = FileClipboard.pastedPath() { goToPath(p) } else { NSSound.beep() }
             return
         }
-        guard !searching, !model.path.isEmpty else { flash("Open a folder to paste into"); return }
+        guard !searching, !model.path.isEmpty else { flash("open a folder to paste into"); return }
         let folder = model.path
-        flash("Pasting…")
+        flash("pasting…")
         FileClipboard.paste(into: folder, move: move) { [weak self] r, moved in
             guard let self = self else { return }
             let names = Set(r.done.map { ($0 as NSString).lastPathComponent })
@@ -411,10 +468,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             }
             self.table.reloadData()
             if let f = r.failed.first {
-                self.flash("Couldn't paste \(f.0): \(f.1)")
+                self.flash("couldn't paste \(f.0): \(f.1)")
             } else {
-                let verb = moved ? "Moved" : "Pasted"
-                self.flash(r.done.count == 1 ? "\(verb) \((r.done[0] as NSString).lastPathComponent)" : "\(verb) \(r.done.count) items")
+                let verb = moved ? "moved" : "pasted"
+                let place = (folder as NSString).lastPathComponent
+                self.flash(r.done.count == 1 ? "\(verb) \((r.done[0] as NSString).lastPathComponent) → \(place)" : "\(verb) \(r.done.count) → \(place)")
+                if self.model.path == folder { self.glow(names) }
             }
         }
     }
@@ -501,6 +560,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 table.selectRowIndexes(rows, byExtendingSelection: false)
             }
             statusLeft.stringValue = count(model.entries.count)
+            let touched = model.lastChanged.filter { n in model.entries.contains { $0.name == n } }
+            glow(Set(touched))
+            if !touched.isEmpty && (caption.stringValue.isEmpty || caption.stringValue.hasSuffix("changed on disk")) {
+                flash(touched.count == 1 ? "\(touched.first!) changed on disk" : "\(touched.count) changed on disk")
+            }
         case .failed(let msg):
             table.reloadData()
             statusLeft.stringValue = msg
@@ -666,8 +730,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let cell = (tv.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? makeCell(id)
         switch id.rawValue {
         case "name":
-            cell.textField?.stringValue = e.name
             let isCut = !FileClipboard.cutPaths.isEmpty && FileClipboard.cutPaths.contains(p)
+            if isCut {
+                // Cut files stay dashed until they are pasted somewhere.
+                cell.textField?.attributedStringValue = NSAttributedString(string: e.name, attributes: [
+                    .font: Theme.body, .foregroundColor: Theme.inkFaint,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDash.rawValue,
+                    .underlineColor: Theme.figStrong])
+            } else {
+                cell.textField?.stringValue = e.name
+            }
             cell.textField?.textColor = isCut ? Theme.inkFaint : (e.hidden ? Theme.inkMuted : Theme.ink)
             cell.imageView?.alphaValue = isCut ? 0.45 : 1
             let icon = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)

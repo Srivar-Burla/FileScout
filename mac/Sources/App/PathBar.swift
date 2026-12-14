@@ -51,8 +51,11 @@ final class PathBar: NSView, NSTextFieldDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ newPath: String) {
+    /// Shows `newPath`. With `relay`, the steps light from the root, one hop every
+    /// 50 ms, a frame after the rows are already on screen.
+    func show(_ newPath: String, relay: Bool = false) {
         path = newPath
+        preview(nil)
         if editing { endEditing(commit: false) }
         steps.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let home = NSHomeDirectory()
@@ -80,6 +83,42 @@ final class PathBar: NSView, NSTextFieldDelegate {
             steps.addArrangedSubview(b)
         }
         toolTip = newPath
+        if relay && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let buttons = steps.arrangedSubviews.compactMap { $0 as? StepButton }
+            buttons.forEach { $0.dim = true }
+            let shown = newPath
+            for (i, b) in buttons.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.032 + 0.05 * Double(i)) { [weak self, weak b] in
+                    guard self?.path == shown else { return }
+                    b?.dim = false
+                }
+            }
+        }
+    }
+
+    private var ghost: GhostStep?
+    private var ghostSep: NSView?
+
+    /// A dashed step after the last one, previewing the folder the list's pointer
+    /// rests on: where a double-click would take you. nil takes it away.
+    func preview(_ name: String?) {
+        if ghost?.title == name, name != nil { return }
+        ghost?.removeFromSuperview(); ghostSep?.removeFromSuperview()
+        ghost = nil; ghostSep = nil
+        guard let name = name, !editing else { return }
+        let sep = NSTextField(labelWithString: "›")
+        sep.font = Theme.sans(12); sep.textColor = Theme.inkFaint
+        let g = GhostStep(title: name)
+        steps.addArrangedSubview(sep)
+        steps.addArrangedSubview(g)
+        ghost = g; ghostSep = sep
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        g.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.26
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+            g.animator().alphaValue = 1
+        }
     }
 
     // MARK: editing
@@ -176,6 +215,8 @@ func normalizePath(_ s: String) -> String {
 /// One step of the path: ink-muted text that turns ink on hover, the last step in ink.
 final class StepButton: NSButton {
     var go = ""
+    /// Not lit yet: drawn faint until its hop comes.
+    var dim = false { didSet { needsDisplay = true } }
     var onClick: ((String) -> Void)?
     private var hovering = false { didSet { needsDisplay = true } }
     private let last: Bool
@@ -213,11 +254,38 @@ final class StepButton: NSButton {
             Theme.hover.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: Theme.Radius.xs, yRadius: Theme.Radius.xs).fill()
         }
-        let color = (last || hovering) ? Theme.ink : Theme.inkMuted
+        let color = dim ? Theme.inkFaint : ((last || hovering) ? Theme.ink : Theme.inkMuted)
         let attrs: [NSAttributedString.Key: Any] = [.font: font ?? Theme.body, .foregroundColor: color]
         let s = NSAttributedString(string: title, attributes: attrs)
         let size = s.size()
         let r = NSRect(x: Theme.Space.s2, y: (bounds.height - size.height) / 2, width: bounds.width - Theme.Space.s2 * 2, height: size.height)
         s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
+}
+
+/// The previewed step: faint text in a dashed outline.
+final class GhostStep: NSView {
+    let title: String
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private var attrs: [NSAttributedString.Key: Any] { [.font: Theme.sans(13), .foregroundColor: Theme.inkFaint] }
+    override var intrinsicContentSize: NSSize {
+        let s = (title as NSString).size(withAttributes: attrs)
+        return NSSize(width: ceil(s.width) + Theme.Space.s2 * 2, height: 22)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: Theme.Radius.xs, yRadius: Theme.Radius.xs)
+        p.lineWidth = 1
+        p.setLineDash([2, 2], count: 2, phase: 0)
+        Theme.fig.setStroke(); p.stroke()
+        let s = NSAttributedString(string: title, attributes: attrs)
+        let size = s.size()
+        let r = NSRect(x: Theme.Space.s2, y: (bounds.height - size.height) / 2, width: bounds.width - Theme.Space.s2 * 2, height: size.height)
+        s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

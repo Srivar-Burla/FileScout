@@ -15,6 +15,8 @@ enum Theme {
 
     static let bg = token(0xffffff, 0x0b0b0c)
     static let surface = token(0xffffff, 0x131315)
+    /// The afterglow behind a row that just changed or was just pasted.
+    static let glow = token(0xe6edfb, 0x17233d)
     static let sunken = token(0xf5f5f6, 0x1a1a1d)
     static let hover = token(0xefeff1, 0x222226)
     static let ink = token(0x0b0b0c, 0xf2f2f3)

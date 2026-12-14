@@ -19,6 +19,11 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((String) -> Void)?
     private var groups: [Node] = []
     private var revealing = false
+    private let plate = SelectionPlate()
+    private var hoverRow = -1
+    private var lids: [Int: CGFloat] = [:]
+    private weak var peeked: LineRowView?
+    private static let falloff: [CGFloat] = [1, 0.31, 0.09]
     private let queue = DispatchQueue(label: "filescout.tree", qos: .userInitiated)
 
     override init() {
@@ -41,6 +46,11 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         outline.focusRingType = .none
         outline.target = self
         outline.action = #selector(clicked)
+        plate.isHidden = true
+        plate.wantsLayer = true
+        plate.layer?.zPosition = -1
+        outline.addSubview(plate, positioned: .below, relativeTo: nil)
+        outline.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -85,6 +95,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
                 node.children = names.map { Node(path: base + $0.name, name: $0.name) }
                 node.loading = false
                 self.outline.reloadItem(node, reloadChildren: true)
+                self.placePlate(animated: false)
                 then?()
             }
         }
@@ -150,6 +161,79 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         }
     }
 
+    // MARK: the plate, the lids, the peek
+
+    /// Moves the plate to the selected row: gliding on Linework's lift curve when
+    /// the folder changes, at once when rows above it moved.
+    private func placePlate(animated: Bool) {
+        let row = outline.selectedRow
+        guard row >= 0 else { plate.isHidden = true; return }
+        let r = outline.rect(ofRow: row).insetBy(dx: Theme.Space.s2, dy: 1)
+        let glide = animated && !plate.isHidden && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        plate.isHidden = false
+        guard glide else { plate.frame = r; return }
+        // A frame later, so the rows are already drawn before anything moves.
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.outline.selectedRow == row else { return }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.7
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+                self.plate.animator().frame = self.outline.rect(ofRow: row).insetBy(dx: Theme.Space.s2, dy: 1)
+            }
+        }
+    }
+
+    @objc func mouseMoved(with event: NSEvent) {
+        let row = outline.row(at: outline.convert(event.locationInWindow, from: nil))
+        guard row != hoverRow else { return }
+        hoverRow = row
+        liftLids()
+    }
+    @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    @objc func mouseExited(with event: NSEvent) { hoverRow = -1; liftLids() }
+
+    /// The folder under the pointer lifts its flap fully, its neighbours a third,
+    /// the next ones a tenth.
+    private func liftLids() {
+        let visible = outline.rows(in: outline.visibleRect)
+        guard visible.length > 0 else { return }
+        var next: [Int: CGFloat] = [:]
+        if hoverRow >= 0 {
+            for (d, v) in Sidebar.falloff.enumerated() {
+                for r in Set([hoverRow - d, hoverRow + d]) where r >= 0 && r < outline.numberOfRows { next[r] = v }
+            }
+        }
+        let rows = Set(lids.keys).union(next.keys)
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduce ? 0 : 0.7
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+            for r in rows where r < outline.numberOfRows {
+                guard let cell = outline.view(atColumn: 0, row: r, makeIfNecessary: false),
+                      let icon = cell.subviews.first(where: { $0 is LidIcon }) as? LidIcon else { continue }
+                icon.animator().lid = next[r] ?? 0
+            }
+        }
+        lids = next
+    }
+
+    /// Outlines the folder `path` in the tree while the list's pointer rests on it,
+    /// if that folder's row is on screen. nil clears it.
+    func peek(_ path: String?) {
+        peeked?.peek = false
+        peeked = nil
+        guard let path = path else { return }
+        let visible = outline.rows(in: outline.visibleRect)
+        for r in visible.location..<(visible.location + visible.length) {
+            if let n = outline.item(atRow: r) as? Node, n.path == path,
+               let rv = outline.rowView(atRow: r, makeIfNecessary: false) as? LineRowView {
+                rv.peek = true
+                peeked = rv
+                return
+            }
+        }
+    }
+
     // MARK: data source
 
     func outlineView(_ ov: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -168,6 +252,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ ov: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? Node)?.isGroup ?? false }
     func outlineView(_ ov: NSOutlineView, shouldSelectItem item: Any) -> Bool { !((item as? Node)?.isGroup ?? true) }
 
+    func outlineViewItemDidExpand(_ notification: Notification) { placePlate(animated: false) }
+    func outlineViewItemDidCollapse(_ notification: Notification) { placePlate(animated: false) }
+
     func outlineViewItemWillExpand(_ notification: Notification) {
         if let n = notification.userInfo?["NSObject"] as? Node, !n.isGroup { load(n) }
     }
@@ -177,9 +264,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         let id = NSUserInterfaceItemIdentifier(n.isGroup ? "group" : "node")
         let cell = (ov.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? makeCell(id, group: n.isGroup)
         cell.textField?.stringValue = n.name
-        if !n.isGroup {
-            cell.imageView?.image = Icons.folder
-            cell.imageView?.contentTintColor = Theme.inkMuted
+        if !n.isGroup, let icon = cell.subviews.first(where: { $0 is LidIcon }) as? LidIcon {
+            let row = ov.row(forItem: item)
+            icon.lid = lids[row] ?? 0
         }
         return cell
     }
@@ -200,10 +287,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
                 tf.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
                 tf.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         } else {
-            let iv = NSImageView()
+            let iv = LidIcon()
             iv.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(iv)
-            cell.imageView = iv
             NSLayoutConstraint.activate([
                 iv.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
                 iv.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
@@ -218,6 +304,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ ov: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         let r = LineRowView()
         r.onSunkenGround = true
+        r.plateMarksSelection = true
         r.inset = Theme.Space.s2
         return r
     }
@@ -227,6 +314,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        placePlate(animated: true)
         guard !revealing, let n = outline.item(atRow: outline.selectedRow) as? Node, !n.isGroup else { return }
         // Picking a folder in the tree opens it in the list, and the list's go(to:)
         // calls reveal, which expands it here so its subfolders are one click away.

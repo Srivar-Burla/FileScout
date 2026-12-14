@@ -33,20 +33,20 @@ private func screenCircle(_ c: CGPoint, _ r: Double, _ n: Int = 32) -> [CGPoint]
 
 final class LampSketch: Sketch {
     override var label: String { "A desk lamp lighting an empty floor" }
-    private let lamp = (-40.0, -34.0), headZ = 70.0, spotR = 15.0, reach = 48.0
+    private let lamp = (-30.0, -26.0), headZ = 66.0, spotR = 14.0, reach = 40.0
     private let floor: Solid, beam: Mark, spot: Mark, base: Solid, post: Solid, head: Solid, mouth: Mark
     private var sx: Spring!, sy: Spring!
-    private let rest = (18.0, 24.0)
+    private let rest = (14.0, 16.0)
 
     override init() {
         floor = Solid(); beam = Mark(.faint); spot = Mark(.strong); base = Solid(); post = Solid(); head = Solid(); mouth = Mark(.mid, fill: true)
         super.init()
         paint = floor.marks + [beam, spot] + base.marks + post.marks + head.marks + [mouth]
         sx = spring(rest.0); sy = spring(rest.1)
-        var ext: [(Double, Double, Double)] = [(-70, -60, -3), (70, -60, -3), (-70, 60, -3), (70, 60, -3)]
+        var ext: [(Double, Double, Double)] = [(-52, -46, -3), (52, -46, -3), (-52, 46, -3), (52, 46, -3)]
         ext.append((lamp.0, lamp.1, headZ + 8))
         iso.frame(ext)
-        block(floor, Outline.rect(-70, -60, 70, 60, 10), z0: -3, z1: 0)
+        block(floor, Outline.rect(-52, -46, 52, 46, 9), z0: -3, z1: 0)
         block(base, Outline.circle(13, cx: lamp.0, cy: lamp.1), z0: 0, z1: 4)
         block(post, Outline.circle(2, 16, cx: lamp.0, cy: lamp.1), z0: 4, z1: headZ - 4, lip: 0.6)
         post.crease.clear()
@@ -61,10 +61,11 @@ final class LampSketch: Sketch {
         let l = max(1e-9, (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).squareRoot())
         d = (d.0 / l, d.1 / l, d.2 / l)
         let hc = iso.p(h.0, h.1, h.2)
-        let m = iso.p(h.0 + d.0 * 6, h.1 + d.1 * 6, h.2 + d.2 * 6)
-        head.outline.set(screenCircle(hc, 6.5 * iso.S))
-        head.crease.set(screenCircle(hc, 4.4 * iso.S).enumerated().filter { $0.offset > 18 && $0.offset < 28 }.map { $0.element }, closed: false)
-        mouth.set(screenCircle(m, 3 * iso.S, 20))
+        let m = iso.p(h.0 + d.0 * 9, h.1 + d.1 * 9, h.2 + d.2 * 9)
+        // The shade: a short cone from the joint to its mouth, the mouth's rim as the crease.
+        head.outline.set(convexHull(screenCircle(hc, 2.6 * iso.S) + screenCircle(m, 6.5 * iso.S)))
+        head.crease.clear()
+        mouth.set(screenCircle(m, 6.5 * iso.S, 28))
         beam.set(convexHull([m] + spotRing))
     }
 
@@ -183,7 +184,7 @@ final class SignpostSketch: Sketch {
     private let L = 50.0, boardH = 12.0, t = 2.4, top = 88.0
     private let base = Solid(), post = Solid(), upper = Solid(), lower = Solid()
     private var yawUp: Spring!, yawLow: Spring!
-    private let restUp = 20.0, restLow = 205.0, turn = 70.0
+    private let restUp = -30.0, restLow = 150.0, turn = 50.0
 
     override init() {
         super.init()
@@ -225,7 +226,7 @@ final class SignpostSketch: Sketch {
         let cx = Double(iso.p(0, 0, 0).x)
         let f = max(-1, min(1, (Double(p.x) - cx) / 150))
         yawUp.target = restUp - turn * f
-        yawLow.target = restLow + turn * 0.6 * f
+        yawLow.target = restLow + turn * 0.5 * f
         caption = "turn \(Int(abs(turn * f).rounded()))° · no way"
     }
     override func leave() { yawUp.target = restUp; yawLow.target = restLow; caption = "rest" }

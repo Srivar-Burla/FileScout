@@ -19,6 +19,8 @@ public final class FolderModel {
     public private(set) var order = SortOrder()
 
     public var onUpdate: ((Update) -> Void)?
+    /// The names the last `.changed` update touched (added, removed or edited).
+    public private(set) var lastChanged: Set<String> = []
 
     private var generation = 0
     private var watcher: FolderWatcher?
@@ -168,6 +170,6 @@ public final class FolderModel {
                 }
             }
         }
-        if changed { onUpdate?(.changed) }
+        if changed { lastChanged = names; onUpdate?(.changed) }
     }
 }

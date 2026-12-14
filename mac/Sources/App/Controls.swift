@@ -222,13 +222,17 @@ final class SearchBox: NSView, NSTextFieldDelegate {
 final class LineRowView: NSTableRowView {
     var onSunkenGround = false
     var inset: CGFloat = 0
+    /// In the tree: drawn with an ink ring while the list's pointer rests on this folder.
+    var peek = false { didSet { if peek != oldValue { needsDisplay = true } } }
+    /// In the tree a gliding plate marks the open folder, so rows draw no selection.
+    var plateMarksSelection = false
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
     override func drawSelection(in dirtyRect: NSRect) {
+        if plateMarksSelection { return }
         let focused = window?.isKeyWindow == true && (window?.firstResponder === superview)
         let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0)
         if onSunkenGround {
-            // In the tree the open folder is a raised plate: page colour and a hairline
-            // ring, so it is plain which folder the list is showing.
             let path = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
             Theme.bg.setFill(); path.fill()
             Theme.line.setStroke(); path.lineWidth = 1; path.stroke()
@@ -241,6 +245,136 @@ final class LineRowView: NSTableRowView {
         } else {
             r.fill()
         }
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        guard peek else { return }
+        let r = bounds.insetBy(dx: inset, dy: inset > 0 ? 1 : 0).insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: r, xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
+        Theme.ink.setStroke(); path.lineWidth = 1; path.stroke()
+    }
+
+    private func resolved(_ c: NSColor) -> CGColor {
+        var out = c.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { out = c.cgColor }
+        return out
+    }
+
+    /// Copy feedback: a hairline runs along the bottom of the row from `x`, then fades.
+    func ripple(from x: CGFloat, delay: Double) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        wantsLayer = true
+        guard let host = layer else { return }
+        let line = CALayer()
+        line.backgroundColor = resolved(Theme.ink)
+        line.anchorPoint = CGPoint(x: 0, y: 0.5)
+        line.frame = CGRect(x: x, y: isFlipped ? bounds.height - 1 : 0, width: max(0, bounds.width - x), height: 1)
+        line.opacity = 0
+        host.addSublayer(line)
+        let grow = CAKeyframeAnimation(keyPath: "transform.scale.x")
+        grow.values = [0, 1, 1]; grow.keyTimes = [0, 0.6, 1]
+        grow.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1), CAMediaTimingFunction(name: .linear)]
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [1, 1, 0]; fade.keyTimes = [0, 0.6, 1]
+        let group = CAAnimationGroup()
+        group.animations = [grow, fade]
+        group.duration = 0.9
+        group.beginTime = CACurrentMediaTime() + delay
+        group.fillMode = .backwards
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { line.removeFromSuperlayer() }
+        line.add(group, forKey: "ripple")
+        CATransaction.commit()
+    }
+
+    /// Afterglow: the row's background lights and fades over 1.5 s. With reduced
+    /// motion it is a plain highlight that clears.
+    func glow(delay: Double) {
+        wantsLayer = true
+        guard let host = layer else { return }
+        let g = CALayer()
+        g.backgroundColor = resolved(Theme.glow)
+        g.frame = bounds
+        g.opacity = 0
+        host.insertSublayer(g, at: 0)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            g.opacity = 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { g.removeFromSuperlayer() }
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1; fade.toValue = 0
+        fade.duration = 1.5
+        fade.beginTime = CACurrentMediaTime() + delay
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.6, 0.2, 1)
+        fade.fillMode = .backwards
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { g.removeFromSuperlayer() }
+        g.add(fade, forKey: "glow")
+        CATransaction.commit()
+    }
+}
+
+/// The open folder in the tree: a plate (page colour and a hairline ring) that
+/// glides to the newly opened folder after the rows are drawn.
+final class SelectionPlate: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
+        Theme.bg.setFill(); path.fill()
+        Theme.line.setStroke(); path.lineWidth = 1; path.stroke()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A folder line icon whose front flap lifts (0 shut, 1 fully lifted), animatable
+/// through `animator()`. In the tree the flaps lift as the pointer passes, the
+/// nearest most.
+final class LidIcon: NSView {
+    @objc dynamic var lid: CGFloat = 0 { didSet { needsDisplay = true } }
+    var tint: NSColor = Theme.inkMuted { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        key == "lid" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let s = min(bounds.width, bounds.height) / 16
+        let t = AffineTransform(m11: s, m12: 0, m21: 0, m22: s, tX: (bounds.width - 16 * s) / 2, tY: (bounds.height - 16 * s) / 2)
+        // The back: a folder with its tab.
+        let back = NSBezierPath()
+        back.move(to: NSPoint(x: 2.5, y: 12.5))
+        back.line(to: NSPoint(x: 2.5, y: 4.2))
+        back.curve(to: NSPoint(x: 3.2, y: 3.5), controlPoint1: NSPoint(x: 2.5, y: 3.8), controlPoint2: NSPoint(x: 2.8, y: 3.5))
+        back.line(to: NSPoint(x: 6.2, y: 3.5))
+        back.line(to: NSPoint(x: 7.6, y: 5))
+        back.line(to: NSPoint(x: 12.8, y: 5))
+        back.curve(to: NSPoint(x: 13.5, y: 5.7), controlPoint1: NSPoint(x: 13.2, y: 5), controlPoint2: NSPoint(x: 13.5, y: 5.3))
+        back.line(to: NSPoint(x: 13.5, y: 7.3))
+        // The flap, hinged at its foot: it rises and leans back as it lifts.
+        let flap = NSBezierPath()
+        flap.move(to: NSPoint(x: 2.5, y: 12.5))
+        flap.line(to: NSPoint(x: 4.1, y: 7.4))
+        flap.curve(to: NSPoint(x: 4.8, y: 6.9), controlPoint1: NSPoint(x: 4.2, y: 7.1), controlPoint2: NSPoint(x: 4.5, y: 6.9))
+        flap.line(to: NSPoint(x: 13.7, y: 6.9))
+        flap.curve(to: NSPoint(x: 14.2, y: 7.6), controlPoint1: NSPoint(x: 14.1, y: 6.9), controlPoint2: NSPoint(x: 14.3, y: 7.2))
+        flap.line(to: NSPoint(x: 12.7, y: 12))
+        flap.curve(to: NSPoint(x: 12, y: 12.5), controlPoint1: NSPoint(x: 12.6, y: 12.3), controlPoint2: NSPoint(x: 12.3, y: 12.5))
+        flap.close()
+        // x' = x + k (y - 12.5), y' = y - 1.6 lid: a skew about the hinge, then a lift.
+        let k = tan(-14 * CGFloat.pi / 180 * lid)
+        flap.transform(using: AffineTransform(m11: 1, m12: 0, m21: k, m22: 1, tX: -12.5 * k, tY: -1.6 * lid))
+        back.transform(using: t)
+        flap.transform(using: t)
+        for p in [back, flap] {
+            p.lineWidth = 1.25; p.lineJoinStyle = .round; p.lineCapStyle = .round
+        }
+        tint.setStroke()
+        back.stroke()
+        Theme.sunken.setFill()   // the tree's ground: the flap hides the back behind it
+        flap.fill()
+        flap.stroke()
     }
 }
 
