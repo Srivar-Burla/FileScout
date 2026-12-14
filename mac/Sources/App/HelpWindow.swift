@@ -182,7 +182,7 @@ final class SettingsPanel: NSViewController {
     @objc private func flip(_ sender: NSSwitch) {
         if sender === sounds {
             Feedback.shared.soundsOn = sender.state == .on
-            if Feedback.shared.soundsOn { Feedback.shared.play(.clip) }
+            if Feedback.shared.soundsOn { Feedback.shared.preview() }
         } else {
             Feedback.shared.hapticsOn = sender.state == .on
             if Feedback.shared.hapticsOn { Feedback.shared.play(.spring) }

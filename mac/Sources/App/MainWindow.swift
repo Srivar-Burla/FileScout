@@ -450,7 +450,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     @objc func reload() { model.reload() }
     @objc func toggleSounds(_ sender: NSMenuItem) {
         Feedback.shared.soundsOn.toggle()
-        if Feedback.shared.soundsOn { Feedback.shared.play(.clip) }
+        if Feedback.shared.soundsOn { Feedback.shared.preview() }
         flash(Feedback.shared.soundsOn ? "sounds on" : "sounds off")
     }
     @objc func toggleHaptics(_ sender: NSMenuItem) {

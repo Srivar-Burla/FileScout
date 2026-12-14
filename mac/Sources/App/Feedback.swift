@@ -44,6 +44,24 @@ final class Feedback {
 
     private var sounds: [String: NSSound] = [:]
 
+    /// Plays a sound even when it isn't tied to a cue: the preview when Sounds is
+    /// switched on. Ignores the switch itself, but not the system setting.
+    func preview() {
+        guard systemUISounds else { return }
+        sound("pop").play()
+    }
+
+    /// Debug: writes each sound as a WAV file into `dir` (--write-sounds).
+    static func writeSounds(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for k in ["thunk", "pluck", "pop", "tick", "swish", "fail"] {
+            try? Synth.wav(Synth.samples(k)).write(to: URL(fileURLWithPath: dir + "/" + k + ".wav"))
+        }
+        let ui = UserDefaults.standard.object(forKey: "com.apple.sound.uiaudio.enabled")
+        print("sounds=\(shared.soundsOn) haptics=\(shared.hapticsOn) uiaudio=\(String(describing: ui))")
+        fflush(stdout)
+    }
+
     func play(_ cue: Cue) {
         if hapticsOn, let h = cue.haptic {
             NSHapticFeedbackManager.defaultPerformer.perform(h, performanceTime: .now)
@@ -72,7 +90,7 @@ final class Feedback {
     private func sound(_ key: String) -> NSSound {
         if let s = sounds[key] { return s }
         let s = NSSound(data: Synth.wav(Synth.samples(key))) ?? NSSound()
-        s.volume = 0.4
+        s.volume = 0.9
         sounds[key] = s
         return s
     }
@@ -98,8 +116,10 @@ private enum Synth {
                 let f = 420 + 500 * min(t / 0.03, 1)
                 return 0.6 * sin(2 * .pi * f * t) * exp(-t / 0.022)
             }
-        case "tick":
-            return render(0.025) { t, _ in 0.45 * sin(2 * .pi * 2200 * t) * exp(-t / 0.006) }
+        case "tick":    // a small wooden click: short, but long enough to hear
+            return render(0.06) { t, _ in
+                (0.7 * sin(2 * .pi * 1500 * t) + 0.3 * sin(2 * .pi * 3000 * t)) * exp(-t / 0.014)
+            }
         case "swish":   // filtered noise that swells and falls
             var lp: Double = 0
             var seed: UInt32 = 0x9e37_79b9

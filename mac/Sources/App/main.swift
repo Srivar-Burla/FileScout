@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.4.5"
+let appVersion = "0.4.6"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Debug helpers: --appearance light|dark, --snapshot out.png (renders the
         // window's own views to a PNG, no screen recording needed), --dump-layout.
+        if let i = args.firstIndex(of: "--write-sounds"), i + 1 < args.count {
+            Feedback.writeSounds(to: args[i + 1]); exit(0)
+        }
         if let i = args.firstIndex(of: "--appearance"), i + 1 < args.count {
             NSApp.appearance = NSAppearance(named: args[i + 1] == "dark" ? .darkAqua : .aqua)
         }
