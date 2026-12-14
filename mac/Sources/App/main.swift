@@ -21,6 +21,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if args.count > 1, !args[1].hasPrefix("-"), FileManager.default.fileExists(atPath: args[1]) {
             start = args[1]
         }
+        // Debug helpers: --appearance light|dark, --snapshot out.png (renders the
+        // window's own views to a PNG, no screen recording needed), --dump-layout.
+        if let i = args.firstIndex(of: "--appearance"), i + 1 < args.count {
+            NSApp.appearance = NSAppearance(named: args[i + 1] == "dark" ? .darkAqua : .aqua)
+        }
+        let snapshot = args.firstIndex(of: "--snapshot").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        let dump = args.contains("--dump-layout")
+        if snapshot != nil || dump {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self = self, let win = self.main.window, let content = win.contentView else { return }
+                if dump {
+                    print("window frame=\(win.frame) fullscreen=\(win.styleMask.contains(.fullScreen)) contentLayoutRect=\(win.contentLayoutRect)")
+                    func walk(_ v: NSView, _ depth: Int) {
+                        let pad = String(repeating: "  ", count: depth)
+                        var extra = ""
+                        if let t = v as? NSTextField { extra = " text=\"\(t.stringValue)\"" }
+                        print("\(pad)\(type(of: v)) frame=\(v.frame) hidden=\(v.isHidden) alpha=\(v.alphaValue) ambiguous=\(v.hasAmbiguousLayout)\(extra)")
+                        if depth < 6 && !(v is NSTableView) { v.subviews.forEach { walk($0, depth + 1) } }
+                    }
+                    walk(win.contentView!.superview ?? content, 0)
+                }
+                if let out = snapshot, let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                    content.cacheDisplay(in: content.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    print("snapshot=\(out)")
+                }
+                fflush(stdout)
+                NSApp.terminate(nil)
+            }
+        }
         main.showWindow(nil)
         main.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
