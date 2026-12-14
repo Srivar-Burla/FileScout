@@ -5,7 +5,8 @@ import AppKit
 
 enum LineIcon: String {
     case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders, newFolder,
-         home, person, desktop, document, download, apps, trash, cloud, cloudSync, disk, externalDisk
+         home, person, desktop, document, download, apps, trash, cloud, cloudSync, disk, externalDisk,
+         picture, music, movie
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -76,6 +77,18 @@ enum LineIcon: String {
                 p.appendRoundedRect(NSRect(x: 2, y: 3.5, width: 12, height: 6), xRadius: 1.6, yRadius: 1.6)
                 m(4.3, 6.5); l(7.5, 6.5)
                 m(8, 9.5); l(8, 11.5); l(11, 11.5); l(11, 13.5)
+            case .picture:   // a frame with a hill and a sun
+                p.appendRoundedRect(NSRect(x: 2.5, y: 3.5, width: 11, height: 9), xRadius: 1.5, yRadius: 1.5)
+                m(2.8, 11.2); l(6.3, 7.6); l(9, 10.2); l(10.6, 8.7); l(13.2, 11.2)
+                p.appendOval(in: NSRect(x: 9.3, y: 5, width: 2, height: 2))
+            case .music:     // a pair of joined notes
+                m(6, 11.5); l(6, 4); l(12.5, 2.8); l(12.5, 10.3)
+                p.appendOval(in: NSRect(x: 3, y: 10.2, width: 3, height: 2.6))
+                p.appendOval(in: NSRect(x: 9.5, y: 9, width: 3, height: 2.6))
+            case .movie:     // a film frame with sprocket marks
+                p.appendRoundedRect(NSRect(x: 2.5, y: 3, width: 11, height: 10), xRadius: 1.5, yRadius: 1.5)
+                m(5, 3); l(5, 13); m(11, 3); l(11, 13)
+                m(2.5, 6.3); l(5, 6.3); m(2.5, 9.7); l(5, 9.7); m(11, 6.3); l(13.5, 6.3); m(11, 9.7); l(13.5, 9.7)
             case .sliders:   // two sliders: a line with a ring on each
                 m(2.5, 5); l(7, 5); m(11, 5); l(13.5, 5)
                 m(2.5, 11); l(4, 11); m(8, 11); l(13.5, 11)

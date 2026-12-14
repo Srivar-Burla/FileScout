@@ -87,7 +87,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         let home = NSHomeDirectory()
         var places: [Node] = [Node(path: Home.key, name: "Home", children: []),
                               Node(path: home, name: (home as NSString).lastPathComponent)]
-        for sub in ["Desktop", "Documents", "Downloads"] {
+        for sub in ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"] {
             let p = home + "/" + sub
             if FileManager.default.fileExists(atPath: p) { places.append(Node(path: p, name: sub)) }
         }
@@ -416,6 +416,9 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         case home + "/Desktop": return .desktop
         case home + "/Documents": return .document
         case home + "/Downloads": return .download
+        case home + "/Pictures": return .picture
+        case home + "/Movies": return .movie
+        case home + "/Music": return .music
         case "/Applications": return .apps
         case MainWindowController.trashPath: return .trash
         case home + "/Library/Mobile Documents/com~apple~CloudDocs": return .cloud
