@@ -14,6 +14,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        if #available(macOS 14.0, *) { clipsToBounds = true }
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -37,7 +38,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         addSubview(steps)
         addSubview(field)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Theme.Size.controlMd + inset * 2),
+            heightAnchor.constraint(equalToConstant: 30),
             steps.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset + Theme.Space.s1),
             steps.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -inset - Theme.Space.s1),
             steps.centerYAnchor.constraint(equalTo: centerYAnchor),

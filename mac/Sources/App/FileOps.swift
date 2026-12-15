@@ -30,7 +30,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     // MARK: rename, in place
 
     @objc func renameSelection(_ sender: Any?) {
-        let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+        let row = clickedItem >= 0 ? clickedItem : table.selectedRow
         guard row >= 0, !inTrash else { Feedback.shared.play(.fail); return }
         beginRename(row: row)
     }
@@ -39,8 +39,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
         guard row < table.numberOfRows else { return }
         table.selectRowIndexes([row], byExtendingSelection: false)
         table.scrollRowToVisible(row)
-        guard let cell = table.view(atColumn: table.column(withIdentifier: .init("name")), row: row, makeIfNecessary: true) as? NSTableCellView,
-              let tf = cell.textField, let (p, _) = path(ofRow: row) else { return }
+        guard let tf = renameField(row: row), let (p, _) = path(ofRow: row) else { return }
         renaming = p
         tf.stringValue = (p as NSString).lastPathComponent
         tf.isEditable = true
@@ -61,7 +60,7 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
         tf.isSelectable = false
         let movement = (note.userInfo?["NSTextMovement"] as? Int) ?? 0
         let newName = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        window?.makeFirstResponder(table)
+        focusList()
         let oldName = (old as NSString).lastPathComponent
         guard movement != NSTextMovement.cancel.rawValue, !newName.isEmpty, newName != oldName else {
             tf.stringValue = oldName; return
@@ -213,14 +212,14 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
     /// The right-clicked row when it isn't part of the selection, else the selection.
     func actionPaths(_ sender: Any? = nil) -> [String] {
         if let p = payload(sender)?.paths { return p }
-        let r = table.clickedRow
+        let r = clickedItem
         if r >= 0 && !table.selectedRowIndexes.contains(r) { return path(ofRow: r).map { [$0.0] } ?? [] }
         return selectedPaths()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let r = table.clickedRow
+        let r = clickedItem
         if r >= 0 && !table.selectedRowIndexes.contains(r) { table.selectRowIndexes([r], byExtendingSelection: false) }
         func add(_ t: String, _ a: Selector) { menu.addItem(withTitle: t, action: a, keyEquivalent: "").target = self }
         let onItem = r >= 0
@@ -251,6 +250,23 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
                 addItem(menu, "Show in Finder", #selector(showInFinder(_:)), here, key: "r", mods: [.command, .option])
             }
             menu.addItem(.separator())
+            if !atHome {
+                let view = NSMenuItem(title: "View as", action: nil, keyEquivalent: "")
+                let vm = NSMenu()
+                for m in ViewMode.ordered {
+                    let sel: Selector
+                    switch m {
+                    case .icons: sel = #selector(showAsIcons(_:)); case .list: sel = #selector(showAsList(_:))
+                    case .details: sel = #selector(showAsDetails(_:)); case .columns: sel = #selector(showAsColumns(_:))
+                    }
+                    let i = vm.addItem(withTitle: m.title, action: sel, keyEquivalent: m.key)
+                    i.target = self
+                    i.state = choice.mode == m ? .on : .off
+                }
+                view.submenu = vm
+                menu.addItem(view)
+                menu.addItem(sortMenu())
+            }
             let hidden = menu.addItem(withTitle: "Show hidden items", action: #selector(toggleHidden(_:)), keyEquivalent: ".")
             hidden.keyEquivalentModifierMask = [.command, .shift]
             hidden.target = self

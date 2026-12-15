@@ -6,7 +6,7 @@ import AppKit
 enum LineIcon: String {
     case back, forward, up, search, x, folder, file, link, chevronDown, chevronUp, copy, check, sliders, newFolder,
          home, person, desktop, document, download, apps, trash, cloud, cloudSync, disk, externalDisk,
-         picture, music, movie
+         picture, music, movie, viewIcons, viewList, viewDetails, viewColumns
 
     private static var cache: [LineIcon: NSImage] = [:]
 
@@ -89,6 +89,21 @@ enum LineIcon: String {
                 p.appendRoundedRect(NSRect(x: 2.5, y: 3, width: 11, height: 10), xRadius: 1.5, yRadius: 1.5)
                 m(5, 3); l(5, 13); m(11, 3); l(11, 13)
                 m(2.5, 6.3); l(5, 6.3); m(2.5, 9.7); l(5, 9.7); m(11, 6.3); l(13.5, 6.3); m(11, 9.7); l(13.5, 9.7)
+            case .viewIcons:   // four tiles
+                for (x, y) in [(2.5, 2.5), (9, 2.5), (2.5, 9), (9, 9)] as [(CGFloat, CGFloat)] {
+                    p.appendRoundedRect(NSRect(x: x, y: y, width: 4.5, height: 4.5), xRadius: 0.8, yRadius: 0.8)
+                }
+            case .viewList:    // two columns of short rows, like Explorer's List
+                for y in [4.0, 8.0, 12.0] as [CGFloat] {
+                    m(2.5, y); l(3.3, y); m(5, y); l(7, y)
+                    m(9, y); l(9.8, y); m(11.5, y); l(13.5, y)
+                }
+            case .viewDetails: // full rows with a column line
+                for y in [3.5, 6.5, 9.5, 12.5] as [CGFloat] { m(2.5, y); l(13.5, y) }
+                m(9.5, 2.5); l(9.5, 13.5)
+            case .viewColumns: // three panes side by side
+                p.appendRoundedRect(NSRect(x: 2.5, y: 3, width: 11, height: 10), xRadius: 1.5, yRadius: 1.5)
+                m(6.2, 3); l(6.2, 13); m(9.8, 3); l(9.8, 13)
             case .sliders:   // two sliders: a line with a ring on each
                 m(2.5, 5); l(7, 5); m(11, 5); l(13.5, 5)
                 m(2.5, 11); l(4, 11); m(8, 11); l(13.5, 11)
@@ -116,7 +131,7 @@ func drawFocusRing(_ rect: NSRect, radius: CGFloat) {
 /// Linework ghost button (icon only): transparent, `surface-hover` on hover,
 /// ink-muted icon that turns ink on hover, ink-faint when disabled.
 class GhostButton: NSButton {
-    private var hovering = false { didSet { needsDisplay = true } }
+    var hovering = false { didSet { needsDisplay = true } }
     var icon: LineIcon { didSet { needsDisplay = true } }
 
     init(_ icon: LineIcon, _ label: String) {

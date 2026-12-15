@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.6.7"
+let appVersion = "0.7"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         main.go(to: start)
-        main.window?.makeFirstResponder(main.table)
+        main.focusList()
         if args.contains("--sync-check") { main.runSyncCheck() }
     }
 
@@ -119,6 +119,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Select all", #selector(NSText.selectAll(_:)), "a"),
         ])
         menu("View", [
+            item("as Icons", #selector(MainWindowController.showAsIcons(_:)), "1"),
+            item("as Details", #selector(MainWindowController.showAsDetails(_:)), "2"),
+            item("as Columns", #selector(MainWindowController.showAsColumns(_:)), "3"),
+            item("as List", #selector(MainWindowController.showAsList(_:)), "4"),
+            item("Bigger icons", #selector(MainWindowController.biggerIcons(_:)), "="),
+            item("Smaller icons", #selector(MainWindowController.smallerIcons(_:)), "-"),
+            item("Use this view for new folders", #selector(MainWindowController.useViewAsDefault(_:)), ""),
+            .separator(),
             item("Show hidden files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
             item("Reload", #selector(MainWindowController.reload), "r"),
             .separator(),
