@@ -54,6 +54,9 @@ fileprivate final class HomeCanvas: NSView {
     private var rows: [HomeRow] = []
     private var drives: [DriveRow] = []
     private let tips = TipCard()
+    /// A new version is out (Updater.swift): shown until Later, once per version.
+    private let updateCard = TipCard(lead: "", text: "", button: "See what's new", closeLabel: "Later")
+    private var updateDismissed = ""
     private let access = TipCard(lead: "See all your files. ",
                                  text: "Turn on Full Disk Access for File Scout so Desktop, Documents, Downloads, the Trash and other apps' folders open without asking. It stays on through updates.",
                                  button: "Open Settings", closeLabel: "Not now")
@@ -72,7 +75,16 @@ fileprivate final class HomeCanvas: NSView {
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         translatesAutoresizingMaskIntoConstraints = true
-        for v in [access, tips, quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
+        for v in [updateCard, access, tips, quickTitle, drivesTitle, recentChip, favChip, listNote] as [NSView] { addSubview(v) }
+        updateCard.isHidden = true
+        updateCard.onAction = { if let r = Updater.available { UpdateWindow.open(r) } }
+        updateCard.onClose = { [weak self] in
+            self?.updateDismissed = Updater.available?.version ?? ""
+            self?.showUpdate()
+        }
+        NotificationCenter.default.addObserver(forName: .updateChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.showUpdate()
+        }
         tips.isHidden = UserDefaults.standard.bool(forKey: "tipsDismissed")
         access.isHidden = FullDiskAccess.granted || UserDefaults.standard.bool(forKey: FullDiskAccess.dismissedKey)
         access.onAction = { [weak self] in
@@ -101,6 +113,17 @@ fileprivate final class HomeCanvas: NSView {
         favChip.onClick = { [weak self] in self?.pick(.favorites) }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func showUpdate() {
+        if let r = Updater.available, r.version != updateDismissed {
+            updateCard.lead = "File Scout \(r.version) is ready. "
+            updateCard.text = "See what's new and update in about a minute. Folder access stays."
+            updateCard.isHidden = false
+        } else {
+            updateCard.isHidden = true
+        }
+        relayout(width: home?.contentView.bounds.width ?? bounds.width)
+    }
 
     private static func title(_ s: String) -> NSTextField {
         let t = NSTextField(labelWithString: s)
@@ -151,6 +174,10 @@ fileprivate final class HomeCanvas: NSView {
     func relayout(width w: CGFloat) {
         let pad = HomeCanvas.pad, gap = HomeCanvas.gap
         var y: CGFloat = 24
+        if !updateCard.isHidden {
+            updateCard.frame = NSRect(x: pad, y: y, width: min(w - pad * 2, 760), height: 56)
+            y += 56 + 12
+        }
         if !access.isHidden {
             access.frame = NSRect(x: pad, y: y, width: min(w - pad * 2, 760), height: 56)
             y += 56 + 12
@@ -652,8 +679,8 @@ fileprivate final class Chip: NSView {
 fileprivate final class TipCard: NSView {
     var onClose: (() -> Void)?
     var onAction: (() -> Void)?
-    private let lead: String
-    private let text: String
+    var lead: String { didSet { needsDisplay = true } }
+    var text: String { didSet { needsDisplay = true } }
     private let guide = NSButton(title: "", target: nil, action: nil)
     private let close: GhostButton
     override var isFlipped: Bool { true }

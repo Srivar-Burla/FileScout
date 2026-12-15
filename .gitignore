@@ -1,3 +1,5 @@
 mac/File Scout.app/
 mac/filescout-bench
 .DS_Store
+mac/update.log
+mac/update-pending.txt

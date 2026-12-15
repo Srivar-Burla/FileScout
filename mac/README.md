@@ -31,6 +31,10 @@ The first search in a folder also builds a filename index for it in the backgrou
 (stored in `~/Library/Application Support/File Scout/names.sqlite`), so later searches
 also find files Spotlight skips, such as those in hidden folders.
 
+## Updates
+
+File Scout updates itself from this repository's GitHub Releases. It looks shortly after it opens and then every few hours, tells you when a new version is out (a note in the corner and a card on Home), and **Update now** rebuilds it in place with the same signature, so folder access and Full Disk Access stay. **File Scout > Check for Updates…** checks right away; the **Updates** switch in the settings popover turns the automatic check off. Publishing a release: [RELEASING.md](../RELEASING.md).
+
 ## Look
 
 File Scout uses the Linework design system shared by all the tools: Linework's colour
