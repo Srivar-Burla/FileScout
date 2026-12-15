@@ -75,6 +75,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if snapshot == nil && !dump && !main.measure && !args.contains("--sync-check") && pick == nil { Updater.start() }
     }
 
+    /// As the Mac's file viewer (DefaultViewer), apps' "Show in Finder" arrives as a
+    /// "make objects visible" Apple event: show the first item, selected.
+    func applicationWillFinishLaunching(_ n: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(reveal(_:reply:)),
+            forEventClass: AEEventClass(kAEMiscStandards), andEventID: AEEventID(kAEMakeObjectsVisible))
+    }
+    @objc func reveal(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let list = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }
+        var urls: [URL] = []
+        let count = list.numberOfItems
+        if count == 0 { if let u = list.fileURLValue { urls.append(u) } }
+        else { for i in 1...count { if let u = list.atIndex(i)?.fileURLValue { urls.append(u) } } }
+        application(NSApp, open: urls)
+    }
+
     /// `open -a "File Scout" <folder or file>`: other apps' "Show in folder" lands here.
     /// A folder opens; a file opens its folder with the file selected.
     func application(_ application: NSApplication, open urls: [URL]) {

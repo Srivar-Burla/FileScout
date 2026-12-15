@@ -250,3 +250,35 @@ extension MainWindowController {
         NSApp.terminate(nil)
     }
 }
+
+/// "Default for folders" (Settings): makes File Scout the Mac's file viewer, the way
+/// Path Finder and ForkLift do it. Two settings, both undone by turning it off:
+///   - Launch Services' default app for public.folder (folders opened by other apps,
+///     `open ~/Documents` in Terminal), set back to Finder when off;
+///   - the global NSFileViewer preference, which apps' "Show in Finder"
+///     (activateFileViewerSelecting) follows once they are restarted; removed when off.
+/// Finder's own windows and the Desktop still open folders in Finder.
+/// Undo: turn the switch off. By hand: `defaults delete -g NSFileViewer`, then choose
+/// Finder for folders (the switch, or duti / any default-apps tool).
+enum DefaultViewer {
+    static let me = "local.linework.filescout"
+    static let finder = "com.apple.finder"
+
+    static var isOn: Bool {
+        let folder = (LSCopyDefaultRoleHandlerForContentType("public.folder" as CFString, .all)?.takeRetainedValue() as String?)?.lowercased()
+        let viewer = UserDefaults.standard.string(forKey: "NSFileViewer")?.lowercased()   // reads the global domain too
+        return folder == me || viewer == me
+    }
+
+    static func set(_ on: Bool) {
+        _ = LSSetDefaultRoleHandlerForContentType("public.folder" as CFString, .all, (on ? me : finder) as CFString)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        p.arguments = on ? ["write", "-g", "NSFileViewer", "-string", me] : ["delete", "-g", "NSFileViewer"]
+        p.standardError = FileHandle.nullDevice
+        try? p.run(); p.waitUntilExit()
+    }
+
+    /// Finder itself, for File Scout's own "Show in Finder" (the file viewer may be File Scout now).
+    static var finderURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: finder) }
+}

@@ -42,3 +42,9 @@ Copy one of these into an app as is (keep the copies identical):
 Both use File Scout only when it is installed in `~/Applications/File Scout`, `/Applications/File Scout` or straight in either Applications folder, is 0.9.0 or newer, and its `ServeOtherApps` preference is not off. Set `FILESCOUT_OFF=1` to make an app ignore File Scout.
 
 Used by: SnapNote (Show in Finder, Open folder), DeckDrop (choose HTML, save PowerPoint, show in folder), Clearflow (open, save, export, show in folder), Sutreum (choose a folder to learn from).
+
+## Default for folders (optional)
+
+The **Default for folders** switch in Settings makes File Scout the Mac's file viewer, the way Path Finder and ForkLift do: Launch Services' default app for folders (`public.folder`) becomes File Scout, and the global `NSFileViewer` preference names it, so other apps' **Show in Finder** comes to File Scout once they are restarted. Finder's own windows and the Desktop still open folders in Finder, and File Scout's own **Show in Finder** asks Finder by name.
+
+Turn the switch off to undo both. By hand: `defaults delete -g NSFileViewer`, then set Finder back as the folder handler.
