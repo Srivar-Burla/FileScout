@@ -451,7 +451,7 @@ fileprivate final class HomeRow: NSView {
         trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["lw": true]))
     }
-    override func mouseEntered(with e: NSEvent) { hovering = true; canvas?.say(path); Feedback.shared.play(.hover) }
+    override func mouseEntered(with e: NSEvent) { hovering = true; Feedback.shared.play(.hover) }   // no paths on hover (Srivar)
     override func mouseExited(with e: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -459,8 +459,10 @@ fileprivate final class HomeRow: NSView {
             Theme.hover.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm).fill()
         }
-        tinted((isFolder ? LineIcon.folder : LineIcon.file).image, Theme.inkMuted)
-            .draw(in: NSRect(x: 10, y: bounds.midY - 8, width: 16, height: 16))
+        let ext = (path as NSString).pathExtension.lowercased()
+        let icon = isFolder ? tinted(LineIcon.folder.image, Theme.inkMuted)
+            : TypeIcon.image(FileType.of(ext: ext, name: (path as NSString).lastPathComponent), ext: ext, size: 16)
+        icon.draw(in: NSRect(x: 10, y: bounds.midY - 8, width: 16, height: 16))
         let name = (path as NSString).lastPathComponent
         let parent = (path as NSString).deletingLastPathComponent
         let home = NSHomeDirectory()
