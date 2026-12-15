@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.9.0"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
+let appVersion = "0.9.1"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -93,7 +93,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `open -a "File Scout" <folder or file>`: other apps' "Show in folder" lands here.
     /// A folder opens; a file opens its folder with the file selected.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard pick == nil, let u = urls.first(where: { $0.isFileURL }) else { return }
+        guard let u = urls.first(where: { $0.isFileURL }) else { return }
+        // A picker window is only for its caller. When it is the only File Scout running,
+        // macOS hands it folders opened elsewhere: start a normal File Scout for those.
+        if pick != nil {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.createsNewApplicationInstance = true
+            NSWorkspace.shared.open([u], withApplicationAt: Bundle.main.bundleURL, configuration: cfg, completionHandler: nil)
+            return
+        }
         guard let main = main else { pendingOpen = u.path; return }
         main.goToPath(u.path)
         main.showWindow(nil)
