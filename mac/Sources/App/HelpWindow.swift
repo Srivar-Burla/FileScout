@@ -1,7 +1,9 @@
 import AppKit
 
-/// "How to use File Scout": a Linework guide in its own window, opened from the
-/// Help menu (File Scout Help, Keyboard Shortcuts ⌘/) and from Home's tips card.
+/// "About & how to use File Scout": a Linework guide in its own window, opened from
+/// File Scout › About File Scout, the Help menu (File Scout Help, Keyboard Shortcuts ⌘/)
+/// and from Home's tips card. It starts with what File Scout is and the first steps,
+/// and ends with the version, licence and source link.
 final class HelpWindow: NSWindowController {
     static let shared = HelpWindow()
     private let text = NSTextView()
@@ -82,7 +84,20 @@ final class HelpWindow: NSWindowController {
         }
 
         title("Scout")
-        out.append(NSAttributedString(string: "A fast file explorer: a folder tree on the left, the folder's files on the right, and a Home page to start from. Version \(appVersion).\n", attributes: body))
+        out.append(NSAttributedString(string: "A file explorer for your Mac that is easier and quicker to use than Finder: a folder tree on the left, the folder's files on the right, and a Home page to start from. Version \(appVersion).\n", attributes: body))
+
+        heading("What it does")
+        line("Shows where you are.", "The folder tree and the list always follow each other, so you never lose your place.")
+        line("Gets you there fast.", "Paste any path to jump to it, hold Back to pick from where you have been, and search a folder and everything inside it as you type.")
+        line("Handles files like you expect.", "Copy, cut and paste, drag onto folders that spring open, rename, duplicate, trash and put back, with ⌘Z for mistakes.")
+        line("Works with your other apps.", "SnapNote, DeckDrop, Clearflow and Sutreum can show and pick files here instead of in Finder.")
+
+        heading("Start here")
+        line("1. Open a folder", "from a Home tile, the tree on the left, or by pasting a path with ⌘V.")
+        line("2. Pick a view", "with the four buttons in the top bar: Icons, Details, Columns or List (⌘1 to ⌘4). Each folder remembers it.")
+        line("3. Move files", "by dragging them onto a folder, or with ⌘C, ⌘X and ⌘V. Hold ⌥ while dragging to copy.")
+        line("4. Star what you use", "with ⌘D so it shows under Favorites on Home, and press ⇧⌘H to get back to Home.")
+        line("", "The rest of this guide covers each part in more detail. ⌘/ jumps to the shortcuts.")
 
         heading("Home")
         line("Quick access tiles", "open your main folders. Drop files on a tile to move them there. Right-click a tile to unpin it; right-click a folder under Recent or Favorites to pin it.")
@@ -132,6 +147,15 @@ final class HelpWindow: NSWindowController {
             ("⇧⌘.", "Show hidden files (Shift, Command, full stop)"), ("⌘R", "Reload"), ("⌘/", "This guide, at Shortcuts"),
             ("⌥ while dragging", "Copy instead of move"),
         ])
+
+        heading("About")
+        line("File Scout \(appVersion).", "Free and open source under the MIT licence. Fonts: Hanken Grotesk, Newsreader and JetBrains Mono (SIL Open Font License).")
+        line("Updates:", "File Scout looks for new versions on GitHub a few times a day. File Scout › Check for Updates… looks right now.")
+        let repo = "https://github.com/Srivar-Burla/FileScout"
+        out.append(NSAttributedString(string: "Source code: ", attributes: strong))
+        var linkAttrs = body
+        linkAttrs[.link] = URL(string: repo)!
+        out.append(NSAttributedString(string: "github.com/Srivar-Burla/FileScout\n", attributes: linkAttrs))
         return out
     }
 }
