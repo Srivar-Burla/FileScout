@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
-VERSION="0.6.7"
+VERSION="0.7.5"
 
 pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
@@ -39,7 +39,7 @@ ERR="${TMPDIR:-/tmp}/filescout-build-$$.txt"
 build_all() {
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScout \
     -o "$APP/Contents/MacOS/FileScout" "${CORE[@]}" Sources/App/*.swift \
-    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -framework Quartz -lsqlite3 || return 1
+    -framework AppKit -framework CoreServices -framework UniformTypeIdentifiers -framework Quartz -framework QuickLookThumbnailing -lsqlite3 || return 1
   xcrun swiftc -O -swift-version 5 -target "$TARGET" "$@" -module-name FileScoutBench \
     -o "$DIR/filescout-bench" "${CORE[@]}" Sources/Bench/main.swift \
     -framework CoreServices -lsqlite3 || return 1

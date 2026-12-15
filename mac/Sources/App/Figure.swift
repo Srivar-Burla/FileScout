@@ -32,7 +32,9 @@ enum FigureKind {
 
     var viewBox: CGRect {
         switch self {
-        case .drawer: return CGRect(x: -14, y: -15, width: 30, height: 28)
+        // Fitted to what the drawer really draws at rest (x ±8.7, y -18...3), so the
+        // figure fills its box and its middle is the box's middle.
+        case .drawer: return CGRect(x: -9.5, y: -19, width: 19, height: 23)
         case .folder: return CGRect(x: -15, y: -14, width: 30, height: 26)
         case .trail: return CGRect(x: -15, y: -15, width: 30, height: 27)
         case .emptyFolder: return CGRect(x: -17, y: -16, width: 34, height: 27)

@@ -2,7 +2,14 @@ import AppKit
 import Quartz
 
 /// Table that opens the selection on Return and goes up a level on Command-Up.
-final class FileTable: NSTableView {
+class FileTable: NSTableView {
+    /// Called after the rows change, so the icon and column views can follow.
+    var onReload: (() -> Void)?
+    var onScrollTo: ((Int) -> Void)?
+    override func reloadData() { super.reloadData(); onReload?() }
+    override func noteNumberOfRowsChanged() { super.noteNumberOfRowsChanged(); onReload?() }
+    override func reloadData(forRowIndexes r: IndexSet, columnIndexes c: IndexSet) { super.reloadData(forRowIndexes: r, columnIndexes: c); onReload?() }
+    override func scrollRowToVisible(_ row: Int) { super.scrollRowToVisible(row); onScrollTo?(row) }
     var onOpen: (() -> Void)?
     var onUp: (() -> Void)?
     var onSpace: (() -> Void)?
@@ -116,6 +123,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let forwardButton = GhostButton(.forward, "Forward  ⌘]\nGo forward again after going back.")
     let upButton = GhostButton(.up, "Enclosing folder  ⌘↑\nGo up to the folder that holds this one.")
     let homeView = HomeView()
+    let grid = FileGrid()
+    let columns = ColumnsView()
+    let viewSwitch = ViewSwitch()
+    /// How the open folder is shown; search results always show as Details.
+    var choice = ViewChoice(.details)
+    var effectiveMode: ViewMode { searching ? .details : choice.mode }
+    /// The table's selection is the record; the other views mirror it.
+    var mirroringSelection = false
+    /// Chosen automatically (photo folders), not by the person: not remembered.
+    var choiceIsAutomatic = false
     /// Showing the Home page rather than a folder (the model keeps the home
     /// folder open underneath, so search there covers the whole home folder).
     private(set) var atHome = false
@@ -162,29 +179,52 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private func buildUI() {
         guard let content = window?.contentView else { return }
 
-        let top = FillView(Theme.bg); top.bottomLine = true
+        let top = FillView(Theme.bg)
+        let pathRow = FillView(Theme.bg); pathRow.bottomLine = true
         let status = FillView(Theme.bg); status.topLine = true
         let side = FillView(Theme.sunken); side.rightLine = true
         emptyState.isHidden = true
         homeView.isHidden = true
-        for v in [top, status, side, tableScroll, emptyState, homeView] as [NSView] {
+        grid.isHidden = true
+        columns.isHidden = true
+        for v in [top, pathRow, status, side, tableScroll, grid, columns, emptyState, homeView] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
 
         // Top bar (Linework TopBar): name 15/500, version in mono, nav, path, search.
         // Wordmark: the mark, then "File" in the sans and "Scout" in Linework's serif italic.
-        let word = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(15, medium: true), .foregroundColor: Theme.ink])
-        word.append(NSAttributedString(string: "Scout", attributes: [.font: Theme.serifItalic(17), .foregroundColor: Theme.ink, .baselineOffset: -0.5]))
+        let word = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(19, medium: true), .foregroundColor: Theme.ink])
+        word.append(NSAttributedString(string: "Scout", attributes: [.font: Theme.serifItalic(22), .foregroundColor: Theme.ink, .baselineOffset: -0.5]))
         let wordLabel = NSTextField(labelWithAttributedString: word)
-        mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        let name = NSStackView(views: [mark, wordLabel])
-        name.spacing = Theme.Space.s2
+        wordLabel.maximumNumberOfLines = 1
+        wordLabel.lineBreakMode = .byClipping
+        wordLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        mark.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        // The figure sits on the optical middle of the letters (half the cap
+        // height above the baseline), not the middle of the text box, which
+        // includes room for descenders and so reads as the figure sitting low.
+        let name = NSView()
+        name.translatesAutoresizingMaskIntoConstraints = false
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        wordLabel.translatesAutoresizingMaskIntoConstraints = false
+        name.addSubview(mark)
+        name.addSubview(wordLabel)
+        let cap = Theme.sans(19, medium: true).capHeight
+        NSLayoutConstraint.activate([
+            mark.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            wordLabel.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: Theme.Space.s2),
+            wordLabel.trailingAnchor.constraint(equalTo: name.trailingAnchor),
+            wordLabel.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+            mark.centerYAnchor.constraint(equalTo: wordLabel.firstBaselineAnchor, constant: -(cap / 2).rounded()),
+            name.heightAnchor.constraint(equalToConstant: 36),
+        ])
         name.setAccessibilityElement(true)
         name.setAccessibilityLabel("File Scout")
         let version = NSTextField(labelWithString: appVersion)
         version.font = Theme.mono(12); version.textColor = Theme.inkFaint
+        version.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         pathBar.onGo = { [weak self] p in if p == Home.key { self?.go(to: Home.key) } else { self?.goToPath(p) } }
         homeView.onOpen = { [weak self] p in self?.openFromHome(p) }
         homeView.onReveal = { [weak self] p in self?.goToPath(p) }
@@ -199,11 +239,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         searchField.onChange = { [weak self] _ in self?.searchChanged() }
         searchField.onCancel = { [weak self] in
             guard let self = self else { return }
-            self.endSearch(clearField: true); self.window?.makeFirstResponder(self.table)
+            self.endSearch(clearField: true); self.focusList()
         }
         searchField.onMoveDown = { [weak self] in
             guard let self = self else { return }
-            self.window?.makeFirstResponder(self.table)
+            self.focusList()
             if self.table.selectedRow < 0 && self.table.numberOfRows > 0 { self.table.selectRowIndexes([0], byExtendingSelection: false) }
         }
         backButton.target = self; backButton.action = #selector(goBack)
@@ -211,13 +251,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         forwardButton.target = self; forwardButton.action = #selector(goForward)
         upButton.target = self; upButton.action = #selector(goUp)
 
-        let bar = NSStackView(views: [name, version, backButton, forwardButton, upButton, pathBar, newFolderButton, copyPathButton, settingsButton, searchField])
+        // Two rows: the controls on top, the path across the full width beneath,
+        // so a long path never crowds the buttons. When the window is narrow the
+        // version goes first, then the search box narrows; nothing wraps or overlaps.
+        viewSwitch.onPick = { [weak self] m in self?.pickView(m) }
+        let bar = NSStackView()
         bar.orientation = .horizontal
         bar.spacing = 0
+        bar.setViews([name, version], in: .leading)
+        bar.setViews([searchField], in: .trailing)
+        bar.setHuggingPriority(.init(1), for: .horizontal)   // spare room goes between the groups
         bar.setCustomSpacing(Theme.Space.s2, after: name)
-        bar.setCustomSpacing(Theme.Space.s5, after: version)
-        bar.setCustomSpacing(Theme.Space.s2, after: upButton)
-        bar.setCustomSpacing(Theme.Space.s2, after: settingsButton)
+        bar.setVisibilityPriority(.detachOnlyIfNecessary, for: version)
+        bar.setClippingResistancePriority(.defaultLow, for: .horizontal)
         settingsButton.target = self; settingsButton.action = #selector(showSettings(_:))
         newFolderButton.target = self; newFolderButton.action = #selector(newFolder(_:))
         let contextMenu = NSMenu()
@@ -225,6 +271,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.menu = contextMenu
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
+        // The path row: where you are, with the ways to move about beside it.
+        let nav = NSStackView(views: [backButton, forwardButton, upButton])
+        nav.spacing = 0
+        nav.translatesAutoresizingMaskIntoConstraints = false
+        pathRow.addSubview(nav)
+        pathRow.addSubview(pathBar)
+        pathRow.addSubview(copyPathButton)
+        // Folder actions and how to show the folder live with the path too.
+        let tools = NSStackView(views: [newFolderButton, settingsButton])
+        tools.spacing = 0
+        tools.translatesAutoresizingMaskIntoConstraints = false
+        viewSwitch.translatesAutoresizingMaskIntoConstraints = false
+        pathRow.addSubview(tools)
+        pathRow.addSubview(viewSwitch)
         mark.track(name)
 
         // Sidebar
@@ -293,16 +353,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         tableScroll.drawsBackground = true
         tableScroll.backgroundColor = Theme.bg
         tableScroll.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        setUpViews(menu: contextMenu)
 
         NSLayoutConstraint.activate([
             top.topAnchor.constraint(equalTo: content.topAnchor),
             top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             top.heightAnchor.constraint(equalToConstant: Theme.Size.topbar),
-            bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 84),
+            bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 96),
             bar.trailingAnchor.constraint(equalTo: top.trailingAnchor, constant: -Theme.Space.s3),
             bar.centerYAnchor.constraint(equalTo: top.centerYAnchor),
-            searchField.widthAnchor.constraint(equalToConstant: 260),
+            searchField.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
+            searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 150),
+            { let c = searchField.widthAnchor.constraint(equalToConstant: 260); c.priority = .init(740); return c }(),
+
+            pathRow.topAnchor.constraint(equalTo: top.bottomAnchor),
+            pathRow.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            pathRow.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            pathRow.heightAnchor.constraint(equalToConstant: 42),
+            nav.leadingAnchor.constraint(equalTo: pathRow.leadingAnchor, constant: Theme.Space.s2),
+            nav.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            pathBar.leadingAnchor.constraint(equalTo: nav.trailingAnchor, constant: Theme.Space.s2),
+            pathBar.trailingAnchor.constraint(equalTo: copyPathButton.leadingAnchor, constant: -Theme.Space.s1),
+            pathBar.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            copyPathButton.trailingAnchor.constraint(equalTo: tools.leadingAnchor, constant: -Theme.Space.s3),
+            copyPathButton.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            tools.trailingAnchor.constraint(equalTo: viewSwitch.leadingAnchor, constant: -Theme.Space.s3),
+            tools.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            viewSwitch.trailingAnchor.constraint(equalTo: pathRow.trailingAnchor, constant: -Theme.Space.s3),
+            viewSwitch.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
 
             status.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             status.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -312,7 +391,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             sbar.trailingAnchor.constraint(equalTo: status.trailingAnchor, constant: -Theme.Space.s4),
             sbar.centerYAnchor.constraint(equalTo: status.centerYAnchor),
 
-            side.topAnchor.constraint(equalTo: top.bottomAnchor),
+            side.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
             side.bottomAnchor.constraint(equalTo: status.topAnchor),
             side.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             side.widthAnchor.constraint(equalToConstant: 240),
@@ -321,15 +400,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             sidebar.scroll.leadingAnchor.constraint(equalTo: side.leadingAnchor),
             sidebar.scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -1),
 
-            tableScroll.topAnchor.constraint(equalTo: top.bottomAnchor),
+            tableScroll.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
             tableScroll.bottomAnchor.constraint(equalTo: status.topAnchor),
             tableScroll.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             tableScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
 
-            homeView.topAnchor.constraint(equalTo: top.bottomAnchor),
+            homeView.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
             homeView.bottomAnchor.constraint(equalTo: status.topAnchor),
             homeView.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             homeView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+
+            grid.topAnchor.constraint(equalTo: tableScroll.topAnchor),
+            grid.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
+            grid.leadingAnchor.constraint(equalTo: tableScroll.leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: tableScroll.trailingAnchor),
+            columns.topAnchor.constraint(equalTo: tableScroll.topAnchor),
+            columns.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
+            columns.leadingAnchor.constraint(equalTo: tableScroll.leadingAnchor),
+            columns.trailingAnchor.constraint(equalTo: tableScroll.trailingAnchor),
 
             emptyState.topAnchor.constraint(equalTo: tableScroll.topAnchor, constant: 32),
             emptyState.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
@@ -360,6 +448,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         if p == model.path && !searching && !atHome { sidebar.reveal(p); return }
         if recordHistory && !currentKey.isEmpty { back.append(currentKey); forward.removeAll() }
         atHome = false
+        chooseView(for: p)
         endSearch(clearField: true)
         syncHomeVisibility()
         navStarted = DispatchTime.now().uptimeNanoseconds
@@ -404,10 +493,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     /// The Home page shows unless a search is showing its results over it.
-    private func syncHomeVisibility() {
+    func syncHomeVisibility() {
         let show = atHome && !searching
         homeView.isHidden = !show
-        tableScroll.isHidden = show
+        applyView()
         if show { emptyState.isHidden = true }
     }
 
@@ -494,7 +583,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard let stack = historyStack else { return }
         historyStack = nil
         stack.onCancel = nil; stack.onPick = nil
-        if window?.firstResponder === stack { window?.makeFirstResponder(table) }
+        if window?.firstResponder === stack { focusList() }
         stack.dismiss {}
         guard let k = k else { caption.stringValue = ""; return }
         Feedback.shared.play(.jump)
@@ -543,7 +632,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
     @objc func focusSearch() { window?.makeFirstResponder(searchField.field) }
 
-    private var selectWhenLoaded: String?
+    var selectWhenLoaded: String?
 
     func path(ofRow row: Int) -> (String, Entry)? {
         if searching {
@@ -556,8 +645,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc func openSelection() {
-        let rows = table.clickedRow >= 0 && !table.selectedRowIndexes.contains(table.clickedRow)
-            ? IndexSet(integer: table.clickedRow) : table.selectedRowIndexes
+        let clicked = clickedItem
+        let rows = clicked >= 0 && !table.selectedRowIndexes.contains(clicked)
+            ? IndexSet(integer: clicked) : table.selectedRowIndexes
         var files: [URL] = []
         for r in rows {
             guard let hit = path(ofRow: r) else { continue }
@@ -599,7 +689,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 selectWhenLoaded = name
             }
         }
-        window?.makeFirstResponder(table)
+        focusList()
     }
 
     func selectedPaths() -> [String] {
@@ -622,7 +712,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     override func mouseMoved(with event: NSEvent) {
         // The list's tracking area still reports while Home covers it.
-        guard !tableScroll.isHidden else { if hoverRow != -1 { hoverRow = -1; clearHover() }; return }
+        guard folderShowing, effectiveMode == .details else { if hoverRow != -1 { hoverRow = -1; clearHover() }; return }
         let row = table.row(at: table.convert(event.locationInWindow, from: nil))
         guard row != hoverRow else { return }
         hoverRow = row
@@ -652,15 +742,30 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         (hoverView as? LineRowView)?.hovered = false
         hoverView = nil
         hoverRow = -1
-        guard let p = p, !atHome, !searching, !tableScroll.isHidden,
+        grid.setHover(-1)
+        guard let p = p, !atHome, !searching, effectiveMode != .columns,
               (p as NSString).deletingLastPathComponent == model.path || (model.path == "/" && p.split(separator: "/").count == 1),
               let i = model.entries.firstIndex(where: { $0.name == (p as NSString).lastPathComponent }) else {
             pathBar.preview(nil); return
         }
-        let rv = table.rowView(atRow: i, makeIfNecessary: false) as? LineRowView
-        rv?.hovered = true
-        hoverView = rv
+        if effectiveMode == .details {
+            let rv = table.rowView(atRow: i, makeIfNecessary: false) as? LineRowView
+            rv?.hovered = true
+            hoverView = rv
+        } else {
+            grid.setHover(i)
+        }
         pathBar.preview(model.entries[i].name)
+    }
+
+    /// The pointer over an item in the Icons or List view: same read-out and tree
+    /// peek as a row in Details.
+    func gridHovered(_ row: Int) {
+        guard row >= 0, let (p, e) = path(ofRow: row) else { clearHover(); return }
+        Feedback.shared.play(.hover)
+        flashTimer?.invalidate()
+        caption.stringValue = "\(two(row + 1)) / \(two(numberOfRows(in: table)))"
+        if e.isFolder && !searching { sidebar.peek(p); pathBar.preview(e.name) } else { sidebar.peek(nil); pathBar.preview(nil) }
     }
 
     private func clearHover() {
@@ -761,16 +866,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if payload(item) != nil { return true }          // right-click items carry their own paths
+        if let v = validateViewItem(item) { return v }
         switch item.action {
         case #selector(quickLook(_:)), #selector(compress(_:)), #selector(makeAlias(_:)), #selector(copyName(_:)):
-            return table.selectedRow >= 0 && !tableScroll.isHidden
+            return table.selectedRow >= 0 && folderShowing
         case #selector(toggleSounds(_:)): item.state = Feedback.shared.soundsOn ? .on : .off; return true
         case #selector(toggleHaptics(_:)): item.state = Feedback.shared.hapticsOn ? .on : .off; return true
-        case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
-        case #selector(toggleFavorite(_:)): return table.selectedRow >= 0 && !tableScroll.isHidden
+        case #selector(copy(_:)), #selector(cut(_:)): return table.selectedRow >= 0 && folderShowing
+        case #selector(toggleFavorite(_:)): return table.selectedRow >= 0 && folderShowing
         case #selector(newFolder(_:)): return !atHome && !searching && !inTrash
         case #selector(renameSelection(_:)), #selector(duplicateSelection(_:)), #selector(moveToTrash(_:)):
-            return (table.selectedRow >= 0 || table.clickedRow >= 0) && !tableScroll.isHidden && !inTrash
+            return (table.selectedRow >= 0 || clickedItem >= 0) && folderShowing && !inTrash
         case #selector(putBackSelection(_:)): return inTrash && table.selectedRow >= 0
         case #selector(undoTrash(_:)): return !lastTrashed.isEmpty
         case #selector(paste(_:)): return !FileClipboard.fileURLs().isEmpty || FileClipboard.pastedPath() != nil
@@ -827,6 +933,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if measure { print(String(format: "first-rows-drawn-ms=%.1f rows=%d", ms, model.entries.count)); fflush(stdout) }
             speedBars.add(ms)
             animateEntrance()
+            maybeSwitchToMedia()
         case .progress:
             table.noteNumberOfRowsChanged()
             statusLeft.stringValue = "Reading… " + count(model.entries.count)
@@ -1074,7 +1181,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             cell.imageView?.alphaValue = isCut ? 0.45 : 1
             let icon = Icons.icon(for: e, in: (p as NSString).deletingLastPathComponent)
             cell.imageView?.image = icon
-            cell.imageView?.contentTintColor = Theme.inkMuted
+            cell.imageView?.contentTintColor = Icons.isTemplate(e) ? Theme.inkMuted : nil
         case "folder":
             let parent = (p as NSString).deletingLastPathComponent
             let rel = parent.hasPrefix(model.path) ? String(parent.dropFirst(model.path.count)) : parent
@@ -1129,6 +1236,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // MARK: selection read-out
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        mirrorSelectionToViews()
         updateSelectionStatus()
     }
 

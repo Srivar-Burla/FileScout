@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.6.7"
+let appVersion = "0.7.5"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         main.go(to: start)
-        main.window?.makeFirstResponder(main.table)
+        main.focusList()
         if args.contains("--sync-check") { main.runSyncCheck() }
     }
 
@@ -119,6 +119,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Select all", #selector(NSText.selectAll(_:)), "a"),
         ])
         menu("View", [
+            item("as Icons", #selector(MainWindowController.showAsIcons(_:)), "1"),
+            item("as Details", #selector(MainWindowController.showAsDetails(_:)), "2"),
+            item("as Columns", #selector(MainWindowController.showAsColumns(_:)), "3"),
+            item("as List", #selector(MainWindowController.showAsList(_:)), "4"),
+            item("Bigger icons", #selector(MainWindowController.biggerIcons(_:)), "="),
+            item("Smaller icons", #selector(MainWindowController.smallerIcons(_:)), "-"),
+            item("Use this view for new folders", #selector(MainWindowController.useViewAsDefault(_:)), ""),
+            .separator(),
             item("Show hidden files", #selector(MainWindowController.toggleHidden(_:)), ".", [.command, .shift]),
             item("Reload", #selector(MainWindowController.reload), "r"),
             .separator(),
@@ -188,6 +196,63 @@ func renderFigureSheet(to path: String) {
     }
     NSGraphicsContext.restoreGraphicsState()
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
+
+/// Debug: `--icon-sheet out.png` draws every file type icon (and the folder) at
+/// each size used by the views, light on the left and dark on the right.
+func renderIconSheet(to path: String) {
+    let samples: [(String, FileType?)] = FileType.allCases.map { t in
+        let ext: String
+        switch t {
+        case .image: ext = "jpg"; case .video: ext = "mp4"; case .audio: ext = "mp3"; case .pdf: ext = "pdf"
+        case .doc: ext = "docx"; case .text: ext = "md"; case .sheet: ext = "xlsx"; case .slides: ext = "pptx"
+        case .code: ext = "swift"; case .data: ext = "json"; case .archive: ext = "zip"; case .diskImage: ext = "dmg"
+        case .font: ext = "otf"; case .design: ext = "psd"; case .ebook: ext = "epub"; case .script: ext = "sh"
+        case .key: ext = "pem"; case .web: ext = "webloc"; case .generic: ext = "bin"
+        }
+        return (ext, t)
+    } + [("", nil)]
+    let sizes: [CGFloat] = [16, 32, 56, 96, 160]
+    let scale: CGFloat = 2, labelW: CGFloat = 170, gap: CGFloat = 28, rowH: CGFloat = 176
+    let panelW = labelW + sizes.reduce(0, +) + gap * CGFloat(sizes.count + 1)
+    let W = panelW * 2, H = rowH * CGFloat(samples.count) + 40
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(W * scale), pixelsHigh: Int(H * scale), bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                     bytesPerRow: 0, bitsPerPixel: 0),
+          let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ctx
+    ctx.cgContext.scaleBy(x: scale, y: scale)
+    for (panel, dark) in [false, true].enumerated() {
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            let x0 = CGFloat(panel) * panelW
+            Theme.bg.setFill(); NSRect(x: x0, y: 0, width: panelW, height: H).fill()
+            let head = NSAttributedString(string: dark ? "Dark" : "Light", attributes: [.font: Theme.sans(14, medium: true), .foregroundColor: Theme.inkMuted])
+            head.draw(at: NSPoint(x: x0 + 20, y: H - 30))
+            for (r, (ext, t)) in samples.enumerated() {
+                let top = H - 40 - CGFloat(r) * rowH
+                let mid = top - rowH / 2
+                let name = t.map { "\($0.label)  .\(ext)" } ?? "Folder"
+                NSAttributedString(string: name, attributes: [.font: Theme.sans(13), .foregroundColor: Theme.ink])
+                    .draw(at: NSPoint(x: x0 + 20, y: mid - 8))
+                var x = x0 + labelW + gap
+                for sz in sizes {
+                    let img: NSImage
+                    if let t = t { img = sz <= 16 ? TypeIcon.image(t, ext: ext, size: 16) : TypeIcon.image(t, ext: ext, size: sz) }
+                    else { img = sz <= 16 ? tinted(LineIcon.folder.image, Theme.inkMuted) : TypeIcon.folder(size: sz) }
+                    img.draw(in: NSRect(x: x, y: mid - sz / 2, width: sz, height: sz))
+                    x += sz + gap
+                }
+            }
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
+
+if let i = CommandLine.arguments.firstIndex(of: "--icon-sheet"), i + 1 < CommandLine.arguments.count {
+    renderIconSheet(to: CommandLine.arguments[i + 1])
+    exit(0)
 }
 
 if let i = CommandLine.arguments.firstIndex(of: "--figures"), i + 1 < CommandLine.arguments.count {
