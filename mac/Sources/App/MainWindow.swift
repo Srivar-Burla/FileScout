@@ -200,8 +200,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         wordLabel.maximumNumberOfLines = 1
         wordLabel.lineBreakMode = .byClipping
         wordLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        mark.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        mark.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 28).isActive = true
         // The figure sits on the optical middle of the letters (half the cap
         // height above the baseline), not the middle of the text box, which
         // includes room for descenders and so reads as the figure sitting low.
@@ -258,12 +258,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let bar = NSStackView()
         bar.orientation = .horizontal
         bar.spacing = 0
-        bar.setViews([name, version, newFolderButton, settingsButton], in: .leading)
-        bar.setViews([viewSwitch, searchField], in: .trailing)
+        bar.setViews([name, version], in: .leading)
+        bar.setViews([searchField], in: .trailing)
         bar.setHuggingPriority(.init(1), for: .horizontal)   // spare room goes between the groups
         bar.setCustomSpacing(Theme.Space.s2, after: name)
-        bar.setCustomSpacing(Theme.Space.s4, after: version)
-        bar.setCustomSpacing(Theme.Space.s3, after: viewSwitch)
         bar.setVisibilityPriority(.detachOnlyIfNecessary, for: version)
         bar.setClippingResistancePriority(.defaultLow, for: .horizontal)
         settingsButton.target = self; settingsButton.action = #selector(showSettings(_:))
@@ -280,6 +278,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         pathRow.addSubview(nav)
         pathRow.addSubview(pathBar)
         pathRow.addSubview(copyPathButton)
+        // Folder actions and how to show the folder live with the path too.
+        let tools = NSStackView(views: [newFolderButton, settingsButton])
+        tools.spacing = 0
+        tools.translatesAutoresizingMaskIntoConstraints = false
+        viewSwitch.translatesAutoresizingMaskIntoConstraints = false
+        pathRow.addSubview(tools)
+        pathRow.addSubview(viewSwitch)
         mark.track(name)
 
         // Sidebar
@@ -355,7 +360,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             top.heightAnchor.constraint(equalToConstant: Theme.Size.topbar),
-            bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 84),
+            bar.leadingAnchor.constraint(equalTo: top.leadingAnchor, constant: 96),
             bar.trailingAnchor.constraint(equalTo: top.trailingAnchor, constant: -Theme.Space.s3),
             bar.centerYAnchor.constraint(equalTo: top.centerYAnchor),
             searchField.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
@@ -371,8 +376,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             pathBar.leadingAnchor.constraint(equalTo: nav.trailingAnchor, constant: Theme.Space.s2),
             pathBar.trailingAnchor.constraint(equalTo: copyPathButton.leadingAnchor, constant: -Theme.Space.s1),
             pathBar.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
-            copyPathButton.trailingAnchor.constraint(equalTo: pathRow.trailingAnchor, constant: -Theme.Space.s2),
+            copyPathButton.trailingAnchor.constraint(equalTo: tools.leadingAnchor, constant: -Theme.Space.s3),
             copyPathButton.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            tools.trailingAnchor.constraint(equalTo: viewSwitch.leadingAnchor, constant: -Theme.Space.s3),
+            tools.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            viewSwitch.trailingAnchor.constraint(equalTo: pathRow.trailingAnchor, constant: -Theme.Space.s3),
+            viewSwitch.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
 
             status.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             status.trailingAnchor.constraint(equalTo: content.trailingAnchor),
