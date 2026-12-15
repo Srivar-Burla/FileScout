@@ -2,13 +2,18 @@ import AppKit
 
 /// The path in the navigation bar: a row of clickable folder steps. Click the empty
 /// part, or press Command-L, and it turns into a field you can type or paste a path
-/// into; pasting a whole path goes there at once.
+/// into and edit freely. Return goes there; a path that doesn't exist shows an error
+/// and keeps the field open. Esc or a click anywhere else puts the current folder back.
 final class PathBar: NSView, NSTextFieldDelegate {
     var onGo: ((String) -> Void)?           // a step was clicked or a path was entered
     private(set) var path = ""
     private let steps = NSStackView()
     private let field = NSTextField()
+    private let problem = NSTextField(labelWithString: "")
     private var editing = false
+    private var failed = false { didSet { needsDisplay = true } }
+    private var clickWatch: Any?
+    private var fieldToProblem: NSLayoutConstraint!
     private var hovering = false { didSet { needsDisplay = true } }
     private let inset: CGFloat = 3
 
@@ -35,16 +40,26 @@ final class PathBar: NSView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.translatesAutoresizingMaskIntoConstraints = false
         field.setAccessibilityLabel("Path")
+        problem.font = Theme.sans(12)
+        problem.textColor = Theme.danger
+        problem.isHidden = true
+        problem.translatesAutoresizingMaskIntoConstraints = false
+        problem.setContentCompressionResistancePriority(.required, for: .horizontal)
+        problem.setContentHuggingPriority(.required, for: .horizontal)
         addSubview(steps)
         addSubview(field)
+        addSubview(problem)
+        fieldToProblem = field.trailingAnchor.constraint(equalTo: problem.leadingAnchor, constant: -Theme.Space.s2)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 30),
             steps.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset + Theme.Space.s1),
             steps.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -inset - Theme.Space.s1),
             steps.centerYAnchor.constraint(equalTo: centerYAnchor),
             field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset + Theme.Space.s3),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset - Theme.Space.s3),
+            { let c = field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset - Theme.Space.s3); c.priority = .init(700); return c }(),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
+            problem.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset - Theme.Space.s3),
+            problem.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -142,52 +157,101 @@ final class PathBar: NSView, NSTextFieldDelegate {
 
     // MARK: editing
 
+    var isEditing: Bool { editing }
+
     func beginEditing() {
         guard !editing else { return }
         editing = true
         steps.isHidden = true
         field.isHidden = false
         field.stringValue = path == Home.key ? "" : path
+        setProblem(nil)
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+        watchClicks()
         needsDisplay = true
     }
+
+    /// Leaves the field. Without `commit` the steps of the folder that is open come back
+    /// and whatever was typed is dropped.
+    func cancelEditing() { endEditing(commit: false) }
 
     private func endEditing(commit: Bool) {
         guard editing else { return }
         editing = false
+        if let w = clickWatch { NSEvent.removeMonitor(w); clickWatch = nil }
         let text = field.stringValue
         field.isHidden = true
+        setProblem(nil)
         steps.isHidden = false
+        if window?.firstResponder === field.currentEditor() { window?.makeFirstResponder(nil) }
         needsDisplay = true
         if commit { onGo?(text) }
+    }
+
+    /// Return: go there if the path exists; otherwise say so and keep the field open,
+    /// with the text and the cursor as they were, so it can be fixed.
+    private func commit() {
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { endEditing(commit: false); return }
+        let p = normalizePath(text)
+        guard !p.isEmpty, FileManager.default.fileExists(atPath: p) else {
+            setProblem(looksLikePath(text) ? "No such folder" : "Not a path")
+            NSSound.beep()
+            shake()
+            return
+        }
+        endEditing(commit: true)
+    }
+
+    private func setProblem(_ text: String?) {
+        problem.stringValue = text ?? ""
+        problem.isHidden = text == nil
+        fieldToProblem.isActive = text != nil
+        failed = text != nil
+        field.setAccessibilityValueDescription(text)
+        if let t = text { NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [.announcement: t, .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+    }
+
+    private func shake() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        wantsLayer = true
+        guard let layer = layer else { return }
+        let a = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        a.values = [0, -5, 5, -3, 3, 0]
+        a.duration = 0.28
+        layer.add(a, forKey: "shake")
+    }
+
+    /// A click anywhere outside the bar, in this window, drops the edit. The click
+    /// itself still goes where it was aimed.
+    private func watchClicks() {
+        if let w = clickWatch { NSEvent.removeMonitor(w) }
+        clickWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
+            guard let self = self, self.editing, e.window === self.window else { return e }
+            let inside = self.bounds.contains(self.convert(e.locationInWindow, from: nil))
+            if !inside { self.endEditing(commit: false) }
+            return e
+        }
     }
 
     override func mouseDown(with event: NSEvent) { beginEditing() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(NSResponder.insertNewline(_:)) { endEditing(commit: true); window?.makeFirstResponder(nil); return true }
-        if sel == #selector(NSResponder.cancelOperation(_:)) { endEditing(commit: false); window?.makeFirstResponder(nil); return true }
+        if sel == #selector(NSResponder.insertNewline(_:)) { commit(); return true }
+        if sel == #selector(NSResponder.cancelOperation(_:)) { endEditing(commit: false); return true }
         return false
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        // Clicking elsewhere cancels, like Finder's Go to Folder.
+        // Focus moved elsewhere (Tab, or a click on another control): drop the edit.
         if editing { endEditing(commit: false) }
     }
 
-    /// Pasting a path into the field goes there at once (Command-V or Edit > Paste).
+    /// Typing after an error clears it; pasting only pastes, it never goes anywhere
+    /// until Return.
     func controlTextDidChange(_ obj: Notification) {
-        guard editing, looksLikePath(field.stringValue) else { return }
-        let ev = NSApp.currentEvent
-        let cmdV = ev?.type == .keyDown && ev?.modifierFlags.contains(.command) == true && ev?.charactersIgnoringModifiers == "v"
-        let menuPaste = ev?.type == .leftMouseUp || ev?.type == .leftMouseDown   // Edit > Paste from the menu
-        guard cmdV || menuPaste else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.editing else { return }
-            self.endEditing(commit: true)
-            self.window?.makeFirstResponder(nil)
-        }
+        if failed { setProblem(nil) }
     }
 
     // MARK: drawing (Linework input when editing, sunken on hover)
@@ -205,7 +269,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         let p = NSBezierPath(roundedRect: face.insetBy(dx: 0.5, dy: 0.5), xRadius: Theme.Radius.md, yRadius: Theme.Radius.md)
         if editing {
             Theme.surface.setFill(); p.fill()
-            Theme.ink.setStroke(); p.lineWidth = 1; p.stroke()
+            (failed ? Theme.danger : Theme.ink).setStroke(); p.lineWidth = 1; p.stroke()
             drawFocusRing(face.insetBy(dx: -1.5, dy: -1.5), radius: Theme.Radius.md + 1.5)
         } else {
             // A sunken field, like an address bar: the path reads as one place.

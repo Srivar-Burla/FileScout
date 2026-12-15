@@ -93,7 +93,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let pathBar = PathBar()
     let mark = FigureView(.drawer)
     let speedBars = SpeedBars()
-    let copyPathButton = GhostButton(.copy, "Copy path  ⌥⌘C\nCopy the path of the selected items, or of this folder. Paste a path into the path bar to go there.")
+    let copyPathButton = GhostButton(.copy, "Copy path  ⌥⌘C\nCopy the path of the selected items, or of this folder. Paste a path into the path bar and press Return to go there.")
     let settingsButton = GhostButton(.sliders, "Settings\nSounds, haptics, and the guide to File Scout (⌘?).")
     private lazy var settingsPopover: NSPopover = {
         let p = NSPopover()
