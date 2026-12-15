@@ -94,6 +94,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     let mark = FigureView(.drawer)
     let speedBars = SpeedBars()
     let copyPathButton = GhostButton(.copy, "Copy path  ⌥⌘C\nCopy the path of the selected items, or of this folder. Paste a path into the path bar and press Return to go there.")
+    // Picker mode (Pick.swift): set when another app asked File Scout for a file.
+    var pick: PickRequest?
+    let pickBand = FillView(Theme.bg)
+    var pickBandHeight: NSLayoutConstraint!
+    let pickPrompt = NSTextField(labelWithString: "")
+    let pickNote = NSTextField(labelWithString: "")
+    let pickNameField = LineField()
+    let pickChooseButton = PillButton("Choose", .primary)
+    let pickCancelButton = PillButton("Cancel", .secondary)
+    var pickChooseWidth: NSLayoutConstraint!
     let settingsButton = GhostButton(.sliders, "Settings\nSounds, haptics, and the guide to File Scout (⌘?).")
     private lazy var settingsPopover: NSPopover = {
         let p = NSPopover()
@@ -187,7 +197,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         homeView.isHidden = true
         grid.isHidden = true
         columns.isHidden = true
-        for v in [top, pathRow, status, side, tableScroll, grid, columns, emptyState, homeView] as [NSView] {
+        pickBand.topLine = true
+        pickBand.isHidden = true
+        for v in [top, pathRow, status, pickBand, side, tableScroll, grid, columns, emptyState, homeView] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
@@ -303,6 +315,32 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         sbar.translatesAutoresizingMaskIntoConstraints = false
         status.addSubview(sbar)
 
+        // Picker bar (only while another app is asking for a file): prompt, name, Cancel, Choose.
+        pickPrompt.font = Theme.sans(13, medium: true); pickPrompt.textColor = Theme.ink
+        pickPrompt.lineBreakMode = .byTruncatingTail
+        pickPrompt.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pickNote.font = Theme.mono(12); pickNote.textColor = Theme.inkMuted
+        let pickWords = NSStackView(views: [pickPrompt, pickNote])
+        pickWords.orientation = .vertical; pickWords.alignment = .leading; pickWords.spacing = 2
+        pickWords.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pickNameField.isHidden = true
+        let pickRow = NSStackView(views: [pickWords, NSView(), pickNameField, pickCancelButton, pickChooseButton])
+        pickRow.spacing = Theme.Space.s3
+        pickRow.translatesAutoresizingMaskIntoConstraints = false
+        pickBand.addSubview(pickRow)
+        pickBandHeight = pickBand.heightAnchor.constraint(equalToConstant: 0)
+        pickChooseWidth = pickChooseButton.widthAnchor.constraint(equalToConstant: 96)
+        NSLayoutConstraint.activate([
+            pickRow.leadingAnchor.constraint(equalTo: pickBand.leadingAnchor, constant: Theme.Space.s4),
+            pickRow.trailingAnchor.constraint(equalTo: pickBand.trailingAnchor, constant: -Theme.Space.s4),
+            pickRow.centerYAnchor.constraint(equalTo: pickBand.centerYAnchor),
+            pickNameField.widthAnchor.constraint(equalToConstant: 260),
+            pickCancelButton.widthAnchor.constraint(equalToConstant: 88),
+            pickCancelButton.heightAnchor.constraint(equalToConstant: Theme.Size.controlMd),
+            pickChooseButton.heightAnchor.constraint(equalToConstant: Theme.Size.controlMd),
+            pickChooseWidth,
+        ])
+
         // File list
         table.style = .fullWidth
         table.rowHeight = 28
@@ -392,7 +430,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             sbar.centerYAnchor.constraint(equalTo: status.centerYAnchor),
 
             side.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
-            side.bottomAnchor.constraint(equalTo: status.topAnchor),
+            pickBand.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            pickBand.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            pickBand.bottomAnchor.constraint(equalTo: status.topAnchor),
+            pickBandHeight,
+
+            side.bottomAnchor.constraint(equalTo: pickBand.topAnchor),
             side.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             side.widthAnchor.constraint(equalToConstant: 240),
             sidebar.scroll.topAnchor.constraint(equalTo: side.topAnchor, constant: Theme.Space.s2),
@@ -401,12 +444,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             sidebar.scroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -1),
 
             tableScroll.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
-            tableScroll.bottomAnchor.constraint(equalTo: status.topAnchor),
+            tableScroll.bottomAnchor.constraint(equalTo: pickBand.topAnchor),
             tableScroll.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             tableScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
 
             homeView.topAnchor.constraint(equalTo: pathRow.bottomAnchor),
-            homeView.bottomAnchor.constraint(equalTo: status.topAnchor),
+            homeView.bottomAnchor.constraint(equalTo: pickBand.topAnchor),
             homeView.leadingAnchor.constraint(equalTo: side.trailingAnchor),
             homeView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
 
@@ -460,7 +503,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.scrollRowToVisible(0)
         pathBar.show(p, relay: true)
         hoverRow = -1
-        window?.title = (p as NSString).lastPathComponent
+        window?.title = pick?.prompt ?? (p as NSString).lastPathComponent
         searchField.placeholder = "Search " + ((p as NSString).lastPathComponent.isEmpty ? "this Mac" : (p as NSString).lastPathComponent)
         statusLeft.stringValue = "Reading…"
         statusRight.stringValue = ""
@@ -483,7 +526,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         syncHomeVisibility()
         homeView.refresh()
         pathBar.showHome()
-        window?.title = "Home"
+        window?.title = pick?.prompt ?? "Home"
         searchField.placeholder = "Search your home folder"
         statusLeft.stringValue = homeView.summary
         statusRight.stringValue = ""
@@ -506,6 +549,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         if exists && isDir.boolValue && !["app", "bundle", "pkg"].contains((p as NSString).pathExtension) {
             go(to: p)
         } else if exists {
+            if pick != nil { pickOpened([p]); return }
             NSWorkspace.shared.open(URL(fileURLWithPath: p))
         } else {
             flash("\((p as NSString).lastPathComponent) isn't there any more")
@@ -535,6 +579,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         backButton.isEnabled = !back.isEmpty
         forwardButton.isEnabled = !forward.isEmpty
         upButton.isEnabled = !atHome && model.path != "/"
+        pickRefresh()
     }
 
     @objc func goBack() {
@@ -661,6 +706,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             }
             files.append(URL(fileURLWithPath: p))
         }
+        if pick != nil { pickOpened(files.map(\.path)); return }
         for f in files { NSWorkspace.shared.open(f) }
     }
 
@@ -1238,6 +1284,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
     func tableViewSelectionDidChange(_ notification: Notification) {
         mirrorSelectionToViews()
         updateSelectionStatus()
+        pickRefresh()
     }
 
     /// "120 items · 4 selected · 4.0 GB" in the status bar, like Explorer.

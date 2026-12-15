@@ -139,10 +139,10 @@ final class HelpWindow: NSWindowController {
 /// The top bar's settings button opens this: switches for sounds and haptics
 /// (the same as View › Sounds and View › Haptics) and the way to the guide.
 final class SettingsPanel: NSViewController {
-    private let sounds = NSSwitch(), haptics = NSSwitch(), updates = NSSwitch()
+    private let sounds = NSSwitch(), haptics = NSSwitch(), updates = NSSwitch(), others = NSSwitch(), viewer = NSSwitch()
 
     override func loadView() {
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 290))
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 450))
         func label(_ t: String, _ sub: String) -> NSStackView {
             let a = NSTextField(labelWithString: t); a.font = Theme.sans(13, medium: true); a.textColor = Theme.ink
             let b = NSTextField(wrappingLabelWithString: sub); b.font = Theme.sans(12); b.textColor = Theme.inkMuted
@@ -157,6 +157,8 @@ final class SettingsPanel: NSViewController {
         sounds.target = self; sounds.action = #selector(flip(_:))
         haptics.target = self; haptics.action = #selector(flip(_:))
         updates.target = self; updates.action = #selector(flip(_:))
+        others.target = self; others.action = #selector(flip(_:))
+        viewer.target = self; viewer.action = #selector(flip(_:))
         let checkNow = NSButton(title: "", target: self, action: #selector(checkUpdates))
         checkNow.isBordered = false
         checkNow.attributedTitle = NSAttributedString(string: "Check for updates now", attributes: [
@@ -171,6 +173,8 @@ final class SettingsPanel: NSViewController {
             row(label("Sounds", "Short, quiet sounds for drops, copy and paste. Also follows your Mac's sound effects setting."), sounds),
             row(label("Haptics", "Felt on a Force Touch trackpad while holding Back or dragging files."), haptics),
             row(label("Updates", "Look for a new version on GitHub a few times a day. Version \(appVersion)."), updates),
+            row(label("Use for my other apps", "SnapNote, DeckDrop, Clearflow and Sutreum show and pick files here instead of in Finder."), others),
+            row(label("Default for folders", "Folders opened by other apps, and their Show in Finder, come here. Off puts Finder back."), viewer),
             checkNow,
             guide,
         ])
@@ -185,6 +189,8 @@ final class SettingsPanel: NSViewController {
             stack.arrangedSubviews[0].widthAnchor.constraint(equalTo: stack.widthAnchor),
             stack.arrangedSubviews[1].widthAnchor.constraint(equalTo: stack.widthAnchor),
             stack.arrangedSubviews[2].widthAnchor.constraint(equalTo: stack.widthAnchor),
+            stack.arrangedSubviews[3].widthAnchor.constraint(equalTo: stack.widthAnchor),
+            stack.arrangedSubviews[4].widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = v
         sync()
@@ -195,9 +201,13 @@ final class SettingsPanel: NSViewController {
         sounds.state = Feedback.shared.soundsOn ? .on : .off
         haptics.state = Feedback.shared.hapticsOn ? .on : .off
         updates.state = Updater.auto ? .on : .off
+        others.state = OtherApps.on ? .on : .off
+        viewer.state = DefaultViewer.isOn ? .on : .off
     }
 
     @objc private func flip(_ sender: NSSwitch) {
+        if sender === others { OtherApps.on = sender.state == .on; return }
+        if sender === viewer { DefaultViewer.set(sender.state == .on); sync(); return }
         if sender === updates {
             Updater.auto = sender.state == .on
             if Updater.auto { Updater.checkIfStale() }

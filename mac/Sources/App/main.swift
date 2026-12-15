@@ -1,9 +1,13 @@
 import AppKit
 
-let appVersion = "0.8.1"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
+let appVersion = "0.9.0"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
+    /// Set when another app started this window to pick a file (Pick.swift).
+    let pick = PickRequest.parse(CommandLine.arguments)
+    /// Paths handed over by `open -a "File Scout" <path>` before the window existed.
+    private var pendingOpen: String?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Theme.registerFonts()
@@ -12,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main = MainWindowController()
         let support = (NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first ?? NSHomeDirectory())
         main.index = try? NameIndex(file: support + "/File Scout/names.sqlite")
-        main.index?.watchAll()
+        if pick == nil { main.index?.watchAll() }   // the main window keeps the index fresh; a picker only reads it
 
         var start = Home.key       // the Home page, unless a folder was asked for
         if let i = args.firstIndex(of: "--measure"), i + 1 < args.count {
@@ -54,15 +58,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+        if let req = pick {
+            main.beginPick(req)
+            pendingOpen = nil
+            start = main.pickStart(req) ?? Home.key
+        }
         main.showWindow(nil)
         main.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        main.go(to: start)
+        if start == Home.key || main.measure { main.go(to: start) } else { main.goToPath(start) }
+        if let p = pendingOpen { pendingOpen = nil; main.goToPath(p) }
         main.focusList()
         if args.contains("--sync-check") { main.runSyncCheck() }
-        // In-app updates from GitHub Releases (Updater.swift); not during test and measuring runs.
-        if snapshot == nil && !dump && !main.measure && !args.contains("--sync-check") { Updater.start() }
+        // In-app updates from GitHub Releases (Updater.swift); not during test and measuring runs,
+        // and not in a picker window, which quits as soon as a file is chosen.
+        if snapshot == nil && !dump && !main.measure && !args.contains("--sync-check") && pick == nil { Updater.start() }
     }
+
+    /// As the Mac's file viewer (DefaultViewer), apps' "Show in Finder" arrives as a
+    /// "make objects visible" Apple event: show the first item, selected.
+    func applicationWillFinishLaunching(_ n: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(reveal(_:reply:)),
+            forEventClass: AEEventClass(kAEMiscStandards), andEventID: AEEventID(kAEMakeObjectsVisible))
+    }
+    @objc func reveal(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let list = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }
+        var urls: [URL] = []
+        let count = list.numberOfItems
+        if count == 0 { if let u = list.fileURLValue { urls.append(u) } }
+        else { for i in 1...count { if let u = list.atIndex(i)?.fileURLValue { urls.append(u) } } }
+        application(NSApp, open: urls)
+    }
+
+    /// `open -a "File Scout" <folder or file>`: other apps' "Show in folder" lands here.
+    /// A folder opens; a file opens its folder with the file selected.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard pick == nil, let u = urls.first(where: { $0.isFileURL }) else { return }
+        guard let main = main else { pendingOpen = u.path; return }
+        main.goToPath(u.path)
+        main.showWindow(nil)
+        if main.window?.isMiniaturized == true { main.window?.deminiaturize(nil) }
+        main.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// A picker closed any way other than Choose (red button, ⌘Q, ⌘W) answers "cancelled".
+    func applicationWillTerminate(_ n: Notification) { pick?.answer(nil) }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 

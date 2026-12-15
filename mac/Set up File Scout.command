@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------
 cd "$(dirname "$0")" || exit 1
 DIR="$(pwd)"
-VERSION="0.8.1"
+VERSION="0.9.0"
 
 pause() { [ -n "$FILESCOUT_UNATTENDED" ] || read -n 1 -s -r -p "$1"; }
 fail() { echo; echo "[!] $1"; echo "    See README.md."; pause "Press any key to close."; exit 1; }
@@ -92,6 +92,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Lists File Scout in Open With for folders. Other apps hand it a folder or file with open -a "File Scout" PATH.
+       Rank Alternate: File Scout is offered in Open With, never made the default. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+    </dict>
+  </array>
   <key>NSDesktopFolderUsageDescription</key><string>File Scout shows the files in your Desktop folder.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>File Scout shows the files in your Documents folder.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>File Scout shows the files in your Downloads folder.</string>

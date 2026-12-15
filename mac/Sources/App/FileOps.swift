@@ -203,6 +203,16 @@ extension MainWindowController: NSMenuDelegate, NSTextFieldDelegate {
 
     @objc func showInFinder(_ sender: Any?) {
         let paths = actionPaths(sender)
+        // When File Scout is the Mac's file viewer, the usual calls would come straight back
+        // here, so Finder is asked by name: it opens the folder (a file's own folder).
+        if DefaultViewer.isOn, let finder = DefaultViewer.finderURL {
+            let target = paths.first.map { p -> String in
+                var d: ObjCBool = false
+                return FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue ? p : (p as NSString).deletingLastPathComponent
+            } ?? model.path
+            NSWorkspace.shared.open([URL(fileURLWithPath: target)], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
         if paths.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: model.path)); return }
         NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) })
     }
