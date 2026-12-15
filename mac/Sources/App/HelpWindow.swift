@@ -104,6 +104,7 @@ final class HelpWindow: NSWindowController {
         line("Move to Trash", "is ⌘⌫, and ⌘Z puts it back. The Trash is in the tree under Places: Put Back works for anything File Scout moved there, and Empty Trash asks before erasing anything. Seeing inside the Trash needs Full Disk Access (Help › Open Full Disk Access Settings).")
         line("Select several", "by dragging a rectangle from empty space or from the Date, Size or Kind columns (dragging on a name moves the files instead). Shift-click selects a range, Command-click adds one; hold either while dragging the rectangle to add to what is already selected. The status bar shows how many are selected and their total size.")
         line("Favorites:", "select files or folders and press ⌘D to star them for Home. ⌘D again unstars them.")
+        line("Views:", "the four buttons in the top bar show a folder as Icons (⌘1, with photo and video previews; ⌘+ and ⌘− change the size), Details (⌘2), Columns (⌘3, each folder in its own column with a preview of what's selected) or List (⌘4). Each folder remembers its view, and folders full of photos open as large icons.")
         line("Search", "starts as you type in the search box (⌘F) and covers this folder and everything inside it. On Home it covers your whole home folder.")
 
         heading("Cloud drives")
@@ -123,6 +124,7 @@ final class HelpWindow: NSWindowController {
             ("⇧⌘H", "Home"), ("⌥⇧⌘H", "Your home folder"),
             ("⌘[  ⌘]", "Back, forward"), ("⌥⌘[", "Back history stack"), ("⌘↑  ⌫", "Enclosing folder"),
             ("⌘↓  Return", "Open"), ("⌘L  ⇧⌘G", "Type or paste a path"), ("⌘F", "Search"),
+            ("⌘1  ⌘2  ⌘3  ⌘4", "Icons, Details, Columns, List"), ("⌘+  ⌘−", "Bigger, smaller icons"),
             ("⌘C  ⌘X  ⌘V", "Copy, cut, paste files"), ("⌥⌘C", "Copy path"), ("⌥⌘V", "Move the copied files here"),
             ("⌘D", "Add to (or remove from) Favorites"), ("⌘A", "Select all"),
             ("⇧⌘N", "New folder"), ("F2", "Rename"), ("⇧⌘D", "Duplicate"), ("⌥⌘R", "Show in Finder"),
