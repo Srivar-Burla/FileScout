@@ -345,6 +345,11 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
         collection.onClick = { [weak self] i in self?.clicked = i }
         collection.onFocus = { [weak self] f in self?.visibleCells().forEach { $0.focused = f } }
         collection.collectionViewLayout = makeLayout()
+        // A collection view made in code starts with a zero frame, and a flow
+        // layout with no width lays out nothing: give it a size and let it follow
+        // the scroll view across (Icons) or down (List).
+        collection.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        collection.autoresizingMask = [.width]
         scroll.documentView = collection
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.bg
@@ -360,6 +365,16 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
                                               owner: self, userInfo: ["lw": true]))
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Keeps the collection as wide (Icons) or as tall (List) as what shows of it.
+    override func layout() {
+        super.layout()
+        let size = scroll.contentSize
+        guard size.width > 0, size.height > 0 else { return }
+        var f = collection.frame
+        if listStyle { if f.height != size.height { f.size.height = size.height; collection.frame = f; collection.collectionViewLayout?.invalidateLayout() } }
+        else if f.width != size.width { f.size.width = size.width; collection.frame = f; collection.collectionViewLayout?.invalidateLayout() }
+    }
 
     private func makeLayout() -> NSCollectionViewFlowLayout {
         let l = NSCollectionViewFlowLayout()
@@ -386,6 +401,9 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
         self.iconSize = iconSize
         scroll.hasHorizontalScroller = list
         scroll.hasVerticalScroller = !list
+        collection.autoresizingMask = list ? [.height] : [.width]
+        let size = scroll.contentSize
+        collection.frame = NSRect(x: 0, y: 0, width: max(size.width, 1), height: max(size.height, 1))
         collection.collectionViewLayout = makeLayout()
         reload()
     }
