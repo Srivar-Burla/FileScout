@@ -27,7 +27,7 @@ enum FileType: String, CaseIterable {
         case .text: return Theme.inkMuted
         case .sheet: return c(0x1f8446, 0x4cc38a)
         case .slides: return c(0xd9721a, 0xf5a65b)
-        case .code: return c(0x46505f, 0xaab4c3)
+        case .code: return c(0x4a5a7a, 0x9fb2d6)
         case .data: return c(0x86702a, 0xd8bd6a)
         case .archive: return c(0x9a6420, 0xd9a25e)
         case .diskImage: return c(0x5f6672, 0xa3aab6)
@@ -36,7 +36,7 @@ enum FileType: String, CaseIterable {
         case .ebook: return c(0x9a5a12, 0xe0a43a)
         case .script: return c(0x222226, 0xe4e4e7)
         case .key: return c(0xa67c00, 0xe8c04a)
-        case .web: return c(0x2b66d0, 0x7aa2ff)
+        case .web: return c(0x0e8aa8, 0x4fd1e8)
         case .generic: return Theme.inkFaint
         }
     }
@@ -124,7 +124,7 @@ enum TypeIcon {
     private static var cache: [String: NSImage] = [:]
 
     static func image(_ t: FileType, ext: String, size: CGFloat) -> NSImage {
-        let tag = size >= 40 ? String(ext.prefix(4)).uppercased() : ""
+        let tag = size >= 40 ? String(ext.prefix(5)).uppercased() : ""
         let key = "\(t.rawValue)|\(tag)|\(Int(size))"
         if let i = cache[key] { return i }
         let img = NSImage(size: NSSize(width: size, height: size), flipped: true) { r in
@@ -204,7 +204,11 @@ enum TypeIcon {
         col.setFill()
         NSBezierPath(roundedRect: band, xRadius: 0.6 * s, yRadius: 0.6 * s).fill()
         let font = NSFont.monospacedSystemFont(ofSize: max(6, min(band.height * 0.62, band.width / (CGFloat(tag.count) * 0.68))), weight: .semibold)
-        let str = NSAttributedString(string: tag, attributes: [.font: font, .foregroundColor: NSColor.white, .kern: 0.4])
+        // Pale tags (script and font in dark mode) take dark text.
+        let rgb = col.usingColorSpace(.sRGB) ?? col
+        let lum = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+        let text: NSColor = lum > 0.6 ? NSColor(white: 0.08, alpha: 1) : .white
+        let str = NSAttributedString(string: tag, attributes: [.font: font, .foregroundColor: text, .kern: tag.count > 4 ? 0 : 0.4])
         let sz = str.size()
         str.draw(at: NSPoint(x: band.midX - sz.width / 2, y: band.midY - sz.height / 2))
     }
@@ -291,7 +295,13 @@ enum TypeIcon {
             m(5.4, 9.7); l(10.6, 9.7)
             p.appendOval(in: NSRect(x: o.x + 6.9 * s, y: o.y + 7.1 * s, width: 2.2 * s, height: 5.2 * s))
         case .generic:
-            return
+            // A quiet question mark: a kind File Scout doesn't know.
+            guard !small else { return }
+            m(6.6, 8.3)
+            p.curve(to: P(9.4, 8.3), controlPoint1: P(6.6, 6.4), controlPoint2: P(9.4, 6.4))
+            p.curve(to: P(8, 10.4), controlPoint1: P(9.4, 9.5), controlPoint2: P(8, 9.4))
+            l(8, 10.9)
+            oval(7.65, 11.9, 0.7, 0.7)
         }
         color.setStroke()
         p.stroke()
