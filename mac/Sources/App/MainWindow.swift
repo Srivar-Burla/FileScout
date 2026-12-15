@@ -242,8 +242,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let bar = NSStackView()
         bar.orientation = .horizontal
         bar.spacing = 0
-        bar.setViews([name, version, backButton, forwardButton, upButton], in: .leading)
-        bar.setViews([viewSwitch, newFolderButton, copyPathButton, settingsButton, searchField], in: .trailing)
+        bar.setViews([name, version], in: .leading)
+        bar.setViews([viewSwitch, newFolderButton, settingsButton, searchField], in: .trailing)
         bar.setCustomSpacing(Theme.Space.s2, after: name)
         bar.setCustomSpacing(Theme.Space.s5, after: version)
         bar.setCustomSpacing(Theme.Space.s3, after: viewSwitch)
@@ -257,7 +257,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.menu = contextMenu
         bar.translatesAutoresizingMaskIntoConstraints = false
         top.addSubview(bar)
+        // The path row: where you are, with the ways to move about beside it.
+        let nav = NSStackView(views: [backButton, forwardButton, upButton])
+        nav.spacing = 0
+        nav.translatesAutoresizingMaskIntoConstraints = false
+        pathRow.addSubview(nav)
         pathRow.addSubview(pathBar)
+        pathRow.addSubview(copyPathButton)
         mark.track(name)
 
         // Sidebar
@@ -343,10 +349,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
             pathRow.topAnchor.constraint(equalTo: top.bottomAnchor),
             pathRow.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             pathRow.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            pathRow.heightAnchor.constraint(equalToConstant: 38),
-            pathBar.leadingAnchor.constraint(equalTo: pathRow.leadingAnchor, constant: Theme.Space.s3),
-            pathBar.trailingAnchor.constraint(equalTo: pathRow.trailingAnchor, constant: -Theme.Space.s3),
+            pathRow.heightAnchor.constraint(equalToConstant: 42),
+            nav.leadingAnchor.constraint(equalTo: pathRow.leadingAnchor, constant: Theme.Space.s2),
+            nav.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            pathBar.leadingAnchor.constraint(equalTo: nav.trailingAnchor, constant: Theme.Space.s2),
+            pathBar.trailingAnchor.constraint(equalTo: copyPathButton.leadingAnchor, constant: -Theme.Space.s1),
             pathBar.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
+            copyPathButton.trailingAnchor.constraint(equalTo: pathRow.trailingAnchor, constant: -Theme.Space.s2),
+            copyPathButton.centerYAnchor.constraint(equalTo: pathRow.centerYAnchor),
 
             status.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             status.trailingAnchor.constraint(equalTo: content.trailingAnchor),

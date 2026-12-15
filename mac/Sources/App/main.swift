@@ -220,9 +220,9 @@ func renderIconSheet(to path: String) {
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                      bytesPerRow: 0, bitsPerPixel: 0),
           let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
-    rep.size = NSSize(width: W, height: H)
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = ctx
+    ctx.cgContext.scaleBy(x: scale, y: scale)
     for (panel, dark) in [false, true].enumerated() {
         NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             let x0 = CGFloat(panel) * panelW
