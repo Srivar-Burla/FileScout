@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.9.1"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
+let appVersion = "0.9.2"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -212,12 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showHelp() { HelpWindow.shared.show() }
     @objc func showShortcuts() { HelpWindow.shared.show(shortcuts: true) }
 
-    @objc func about() {
-        let a = NSAlert()
-        a.messageText = "File Scout \(appVersion)"
-        a.informativeText = "A fast file explorer with a folder tree. Open source, MIT licence."
-        a.runModal()
-    }
+    /// About opens the guide at the top: what File Scout is, first steps, and (at the end) version and licence.
+    @objc func about() { HelpWindow.shared.show() }
 }
 
 /// Debug: `--figures out.png` draws every empty-state figure, at rest and
