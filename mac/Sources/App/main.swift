@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.7.5"
+let appVersion = "0.8.0"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.go(to: start)
         main.focusList()
         if args.contains("--sync-check") { main.runSyncCheck() }
+        // In-app updates from GitHub Releases (Updater.swift); not during test and measuring runs.
+        if snapshot == nil && !dump && !main.measure && !args.contains("--sync-check") { Updater.start() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
@@ -82,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
         menu("File Scout", [
             item("About File Scout", #selector(about), ""),
+            item("Check for Updates…", #selector(checkForUpdates), ""),
             .separator(),
             item("Hide File Scout", #selector(NSApplication.hide(_:)), "h"),
             item("Quit File Scout", #selector(NSApplication.terminate(_:)), "q"),
@@ -151,6 +154,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Open Full Disk Access Settings", #selector(MainWindowController.openPrivacySettings(_:)), ""),
         ])
         NSApp.mainMenu = bar
+    }
+
+    @objc func checkForUpdates() {
+        if let r = Updater.available { UpdateWindow.open(r) } else { Updater.check(manual: true) }
     }
 
     @objc func showHelp() { HelpWindow.shared.show() }
