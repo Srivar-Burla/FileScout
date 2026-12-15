@@ -91,17 +91,16 @@ final class ViewSwitch: NSView {
             heightAnchor.constraint(equalToConstant: Theme.Size.controlSm + 4),
         ])
         mode = .details
+        // Never stretch to fill the bar: that drew a long grey band.
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func tapped(_ b: NSButton) { onPick?(ViewMode.ordered[b.tag]) }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let p = NSBezierPath(roundedRect: r, xRadius: Theme.Radius.md, yRadius: Theme.Radius.md)
-        Theme.sunken.setFill(); p.fill()
-        Theme.line.setStroke(); p.lineWidth = 1; p.stroke()
-    }
+    // No well behind the buttons: the one in use carries a raised plate.
+    override func draw(_ dirtyRect: NSRect) {}
 }
 
 final class ViewButton: GhostButton {

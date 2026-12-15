@@ -194,14 +194,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
         // Top bar (Linework TopBar): name 15/500, version in mono, nav, path, search.
         // Wordmark: the mark, then "File" in the sans and "Scout" in Linework's serif italic.
-        let word = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(15, medium: true), .foregroundColor: Theme.ink])
-        word.append(NSAttributedString(string: "Scout", attributes: [.font: Theme.serifItalic(17), .foregroundColor: Theme.ink, .baselineOffset: -0.5]))
+        let word = NSMutableAttributedString(string: "File ", attributes: [.font: Theme.sans(19, medium: true), .foregroundColor: Theme.ink])
+        word.append(NSAttributedString(string: "Scout", attributes: [.font: Theme.serifItalic(22), .foregroundColor: Theme.ink, .baselineOffset: -0.5]))
         let wordLabel = NSTextField(labelWithAttributedString: word)
         wordLabel.maximumNumberOfLines = 1
         wordLabel.lineBreakMode = .byClipping
         wordLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        mark.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 32).isActive = true
         // The figure sits on the optical middle of the letters (half the cap
         // height above the baseline), not the middle of the text box, which
         // includes room for descenders and so reads as the figure sitting low.
@@ -211,14 +211,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         wordLabel.translatesAutoresizingMaskIntoConstraints = false
         name.addSubview(mark)
         name.addSubview(wordLabel)
-        let cap = Theme.sans(15, medium: true).capHeight
+        let cap = Theme.sans(19, medium: true).capHeight
         NSLayoutConstraint.activate([
             mark.leadingAnchor.constraint(equalTo: name.leadingAnchor),
             wordLabel.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: Theme.Space.s2),
             wordLabel.trailingAnchor.constraint(equalTo: name.trailingAnchor),
             wordLabel.centerYAnchor.constraint(equalTo: name.centerYAnchor),
             mark.centerYAnchor.constraint(equalTo: wordLabel.firstBaselineAnchor, constant: -(cap / 2).rounded()),
-            name.heightAnchor.constraint(equalToConstant: 28),
+            name.heightAnchor.constraint(equalToConstant: 36),
         ])
         name.setAccessibilityElement(true)
         name.setAccessibilityLabel("File Scout")
@@ -258,12 +258,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let bar = NSStackView()
         bar.orientation = .horizontal
         bar.spacing = 0
-        bar.setViews([name, version], in: .leading)
-        bar.setViews([viewSwitch, newFolderButton, settingsButton, searchField], in: .trailing)
+        bar.setViews([name, version, newFolderButton, settingsButton], in: .leading)
+        bar.setViews([viewSwitch, searchField], in: .trailing)
+        bar.setHuggingPriority(.init(1), for: .horizontal)   // spare room goes between the groups
         bar.setCustomSpacing(Theme.Space.s2, after: name)
-        bar.setCustomSpacing(Theme.Space.s5, after: version)
+        bar.setCustomSpacing(Theme.Space.s4, after: version)
         bar.setCustomSpacing(Theme.Space.s3, after: viewSwitch)
-        bar.setCustomSpacing(Theme.Space.s2, after: settingsButton)
         bar.setVisibilityPriority(.detachOnlyIfNecessary, for: version)
         bar.setClippingResistancePriority(.defaultLow, for: .horizontal)
         settingsButton.target = self; settingsButton.action = #selector(showSettings(_:))

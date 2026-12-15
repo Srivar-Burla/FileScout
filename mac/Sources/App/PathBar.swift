@@ -207,8 +207,10 @@ final class PathBar: NSView, NSTextFieldDelegate {
             Theme.surface.setFill(); p.fill()
             Theme.ink.setStroke(); p.lineWidth = 1; p.stroke()
             drawFocusRing(face.insetBy(dx: -1.5, dy: -1.5), radius: Theme.Radius.md + 1.5)
-        } else if hovering {
+        } else {
+            // A sunken field, like an address bar: the path reads as one place.
             Theme.sunken.setFill(); p.fill()
+            (hovering ? Theme.lineControl : Theme.line).setStroke(); p.lineWidth = 1; p.stroke()
         }
     }
 }
