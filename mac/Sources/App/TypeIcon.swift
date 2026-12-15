@@ -252,9 +252,11 @@ enum TypeIcon {
             m(5.2, 9.7); l(10.8, 9.7)
             m(8, 7); l(8, 12.4)
         case .slides:
-            p.appendRect(NSRect(x: o.x + 5 * s, y: o.y + 7 * s, width: 6 * s, height: 4 * s))
-            m(8, 11); l(8, 12.6)
-            m(6.6, 12.6); l(9.4, 12.6)
+            // A wide slide with rising bars: reads as a deck at every size.
+            p.appendRoundedRect(NSRect(x: o.x + 4.8 * s, y: o.y + 7 * s, width: 6.4 * s, height: 4.6 * s), xRadius: 0.4 * s, yRadius: 0.4 * s)
+            m(6.6, 10.6); l(6.6, 9.6)
+            m(8, 10.6); l(8, 8.4)
+            m(9.4, 10.6); l(9.4, 9)
         case .code:
             m(6.6, 7.6); l(5, 9.7); l(6.6, 11.8)
             m(9.4, 7.6); l(11, 9.7); l(9.4, 11.8)

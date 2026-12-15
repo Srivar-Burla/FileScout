@@ -202,8 +202,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSTableV
         wordLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
         mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        let name = NSStackView(views: [mark, wordLabel])
-        name.spacing = Theme.Space.s2
+        // The figure sits on the optical middle of the letters (half the cap
+        // height above the baseline), not the middle of the text box, which
+        // includes room for descenders and so reads as the figure sitting low.
+        let name = NSView()
+        name.translatesAutoresizingMaskIntoConstraints = false
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        wordLabel.translatesAutoresizingMaskIntoConstraints = false
+        name.addSubview(mark)
+        name.addSubview(wordLabel)
+        let cap = Theme.sans(15, medium: true).capHeight
+        NSLayoutConstraint.activate([
+            mark.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            wordLabel.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: Theme.Space.s2),
+            wordLabel.trailingAnchor.constraint(equalTo: name.trailingAnchor),
+            wordLabel.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+            mark.centerYAnchor.constraint(equalTo: wordLabel.firstBaselineAnchor, constant: -(cap / 2).rounded()),
+            name.heightAnchor.constraint(equalToConstant: 28),
+        ])
         name.setAccessibilityElement(true)
         name.setAccessibilityLabel("File Scout")
         let version = NSTextField(labelWithString: appVersion)
