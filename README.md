@@ -5,7 +5,7 @@ tree, the list and the path bar always show the same place, hovering previews wh
 click will take you, and copying a path or pasting one to jump there is one key away.
 Open source (MIT), no paid services.
 
-Version **0.6.7** for macOS 13 and later. **Mac only for now.** Not there yet: tabs, a column
+Version **0.9.0** for macOS 13 and later. **Mac only for now.** Not there yet: tabs, a column
 or icon view, tags, and a Windows version (the [windows/](windows/) folder holds the plan).
 
 ## Why it feels better
@@ -19,6 +19,7 @@ or icon view, tags, and a Windows version (the [windows/](windows/) folder holds
 | Going back loses the trail | Hold Back for the whole history as a stack of cards; pick any step. |
 | Shortcuts are hidden | Every top-bar icon shows what it does and its shortcut; a built-in guide (⌘/) lists the rest. |
 | Right-click menus differ by place | The same full menu in the list, the tree and on Home: Open With, Quick Look, Get Info, Compress, Make Alias, Share, Open in Terminal, Eject. |
+| Other apps always open Finder | SnapNote, DeckDrop, Clearflow and Sutreum show and pick files in File Scout when it's installed (switch in Settings; [how it works](INTEGRATION.md)). |
 | Every update asks for folder access again | A free local signing certificate keeps permissions across updates; a Home card leads you to Full Disk Access once. |
 
 It also does the everyday work: copy, cut and paste files, drag and drop with spring-loaded
