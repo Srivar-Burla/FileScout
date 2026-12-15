@@ -1,6 +1,6 @@
 import AppKit
 
-let appVersion = "0.8.0"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
+let appVersion = "0.8.1"   // also VERSION in "Set up File Scout.command"; see RELEASING.md
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var main: MainWindowController!
