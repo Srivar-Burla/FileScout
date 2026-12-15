@@ -338,13 +338,12 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
         collection.allowsMultipleSelection = true
         collection.allowsEmptySelection = true
         collection.backgroundColors = [Theme.bg]
-        collection.register(GridItem.self, forItemWithIdentifier: GridItem.id)
         collection.registerForDraggedTypes([.fileURL])
         collection.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         collection.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
         collection.onClick = { [weak self] i in self?.clicked = i }
         collection.onFocus = { [weak self] f in self?.visibleCells().forEach { $0.focused = f } }
-        collection.collectionViewLayout = makeLayout()
+        setLayout()
         // A collection view made in code starts with a zero frame, and a flow
         // layout with no width lays out nothing: give it a size and let it follow
         // the scroll view across (Icons) or down (List).
@@ -376,6 +375,14 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
         else if f.width != size.width { f.size.width = size.width; collection.frame = f; collection.collectionViewLayout?.invalidateLayout() }
     }
 
+    /// A new layout resets the collection view's list of item classes, and
+    /// without it AppKit looks for a nib named after the item and crashes:
+    /// register the item class again every time the layout changes.
+    private func setLayout() {
+        collection.collectionViewLayout = makeLayout()
+        collection.register(GridItem.self, forItemWithIdentifier: GridItem.id)
+    }
+
     private func makeLayout() -> NSCollectionViewFlowLayout {
         let l = NSCollectionViewFlowLayout()
         if listStyle {
@@ -404,7 +411,7 @@ final class FileGrid: NSView, NSCollectionViewDataSource, NSCollectionViewDelega
         collection.autoresizingMask = list ? [.height] : [.width]
         let size = scroll.contentSize
         collection.frame = NSRect(x: 0, y: 0, width: max(size.width, 1), height: max(size.height, 1))
-        collection.collectionViewLayout = makeLayout()
+        setLayout()
         reload()
     }
 
