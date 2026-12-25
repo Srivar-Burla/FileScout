@@ -107,7 +107,7 @@ final class HelpWindow: NSWindowController {
 
         heading("Moving around")
         line("The tree and the list follow each other.", "Pick a folder in the tree and it opens on the right; open a folder on the right and the tree follows.")
-        line("Paste a path to go there.", "Copy any path (from Terminal, a message, anywhere) and press ⌘V in File Scout, or click the path bar, paste or type, and press Return. Esc or a click elsewhere puts the current folder back. A file opens its folder with the file selected.")
+        line("Paste a path to go there.", "Copy any path (from Terminal, a message, anywhere; ~ means your home folder) and press ⌘V in File Scout, or click the path bar, paste or type, and press Return. Esc or a click elsewhere puts the current folder back. A file opens its folder with the file selected.")
         line("Hold Back for history.", "Click Back to go back one folder. Press and hold it to see a stack of the folders you came through; slide down to pick one and let go to jump there. ⌥⌘[ opens the same stack for the keyboard (arrows, Return, Esc).")
         line("Look before you open.", "Rest the pointer on a folder in the list: its place in the tree is outlined and the path bar shows where a double-click would take you.")
 

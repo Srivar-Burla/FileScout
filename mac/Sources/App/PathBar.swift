@@ -11,6 +11,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
     private let field = NSTextField()
     private let problem = NSTextField(labelWithString: "")
     private var editing = false
+    private var prefilled = ""             // what the field held when editing began
     private var failed = false { didSet { needsDisplay = true } }
     private var clickWatch: Any?
     private var fieldToProblem: NSLayoutConstraint!
@@ -72,7 +73,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
     func show(_ newPath: String, relay: Bool = false) {
         path = newPath
         preview(nil)
-        if editing { endEditing(commit: false) }
+        if editing { endEditing() }
         steps.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let home = NSHomeDirectory()
         var parts: [(String, String)] = []     // (title, full path)
@@ -121,7 +122,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
     func showHome() {
         path = Home.key
         preview(nil)
-        if editing { endEditing(commit: false) }
+        if editing { endEditing() }
         steps.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let b = StepButton(title: "Home", target: path, last: true)
         b.go = Home.key
@@ -164,7 +165,8 @@ final class PathBar: NSView, NSTextFieldDelegate {
         editing = true
         steps.isHidden = true
         field.isHidden = false
-        field.stringValue = path == Home.key ? "" : path
+        prefilled = path == Home.key ? "" : path
+        field.stringValue = prefilled
         setProblem(nil)
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
@@ -172,36 +174,42 @@ final class PathBar: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-    /// Leaves the field. Without `commit` the steps of the folder that is open come back
+    /// Leaves the field. Without somewhere to go, the steps of the folder that is open come back
     /// and whatever was typed is dropped.
-    func cancelEditing() { endEditing(commit: false) }
+    func cancelEditing() { endEditing() }
 
-    private func endEditing(commit: Bool) {
+    private func endEditing(goingTo target: String? = nil) {
         guard editing else { return }
         editing = false
         if let w = clickWatch { NSEvent.removeMonitor(w); clickWatch = nil }
-        let text = field.stringValue
         field.isHidden = true
         setProblem(nil)
         steps.isHidden = false
         if window?.firstResponder === field.currentEditor() { window?.makeFirstResponder(nil) }
         needsDisplay = true
-        if commit { onGo?(text) }
+        if let target = target { onGo?(target) }
     }
 
     /// Return: go there if the path exists; otherwise say so and keep the field open,
     /// with the text and the cursor as they were, so it can be fixed.
     private func commit() {
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { endEditing(commit: false); return }
-        let p = normalizePath(text)
+        if text.isEmpty { endEditing(); return }
+        let p = normalizePath(text, prefilled: prefilled)
         guard !p.isEmpty, FileManager.default.fileExists(atPath: p) else {
             setProblem(looksLikePath(text) ? "No such folder" : "Not a path")
             NSSound.beep()
             shake()
             return
         }
-        endEditing(commit: true)
+        endEditing(goingTo: p)
+    }
+
+    /// For `--sync-check`: the field as a person leaves it, then Return.
+    func enterForCheck(_ text: (String) -> String) {
+        beginEditing()
+        field.stringValue = text(prefilled)
+        commit()
     }
 
     private func setProblem(_ text: String?) {
@@ -230,7 +238,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         clickWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
             guard let self = self, self.editing, e.window === self.window else { return e }
             let inside = self.bounds.contains(self.convert(e.locationInWindow, from: nil))
-            if !inside { self.endEditing(commit: false) }
+            if !inside { self.endEditing() }
             return e
         }
     }
@@ -239,13 +247,13 @@ final class PathBar: NSView, NSTextFieldDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) { commit(); return true }
-        if sel == #selector(NSResponder.cancelOperation(_:)) { endEditing(commit: false); return true }
+        if sel == #selector(NSResponder.cancelOperation(_:)) { endEditing(); return true }
         return false
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         // Focus moved elsewhere (Tab, or a click on another control): drop the edit.
-        if editing { endEditing(commit: false) }
+        if editing { endEditing() }
     }
 
     /// Typing after an error clears it; pasting only pastes, it never goes anywhere
@@ -277,24 +285,6 @@ final class PathBar: NSView, NSTextFieldDelegate {
             (hovering ? Theme.lineControl : Theme.line).setStroke(); p.lineWidth = 1; p.stroke()
         }
     }
-}
-
-/// True for text that reads as a path: /..., ~/..., or a file:// URL.
-func looksLikePath(_ s: String) -> Bool {
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-    return t.hasPrefix("/") || t == "~" || t.hasPrefix("~/") || t.hasPrefix("file://")
-}
-
-/// Turns pasted or typed text into an absolute path: strips quotes and a trailing
-/// newline, expands ~, accepts file:// URLs and backslash-escaped spaces.
-func normalizePath(_ s: String) -> String {
-    var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let first = t.split(separator: "\n").first { t = String(first) }
-    t = t.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-    if t.hasPrefix("file://"), let u = URL(string: t) { t = u.path }
-    t = t.replacingOccurrences(of: "\\ ", with: " ")
-    t = (t as NSString).expandingTildeInPath
-    return (t as NSString).standardizingPath
 }
 
 /// One step of the path: ink-muted text that turns ink on hover, the last step in ink.
