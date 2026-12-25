@@ -7,7 +7,9 @@ import AppKit
 /// makes in your home folder and removes afterwards. Exit 0 when all agree.
 extension MainWindowController {
 
-    private struct Step { let name: String; let act: () -> Void; let expect: () -> String }
+    private struct Step { let name: String; let act: () -> Void; let expect: () -> String
+        var arrows: [(String, Bool)] = []     // folders in the tree, and whether each should have an arrow
+    }
 
     func runSyncCheck() {
         let fm = FileManager.default
@@ -15,6 +17,11 @@ extension MainWindowController {
         try? fm.removeItem(atPath: box)
         for d in ["a/b/c", "a/d", "e"] { try? fm.createDirectory(atPath: box + "/" + d, withIntermediateDirectories: true) }
         try? fm.createSymbolicLink(atPath: box + "/link to b", withDestinationPath: box + "/a/b")
+        let tree = box + "/arrows"
+        for d in ["has a folder/x", "has nothing", "has only files", "has only an app/Some.app", "has only hidden/.x"] {
+            try? fm.createDirectory(atPath: tree + "/" + d, withIntermediateDirectories: true)
+        }
+        fm.createFile(atPath: tree + "/has only files/note.txt", contents: nil)
         let trash = MainWindowController.trashPath
         let home = NSHomeDirectory()
 
@@ -38,6 +45,15 @@ extension MainWindowController {
                 try? fm.createDirectory(atPath: box + "/a/new one", withIntermediateDirectories: false)
                 self.go(to: box + "/a/new one")
             }, expect: { box + "/a/new one" }),
+            Step(name: "arrows: only folders with subfolders have one", act: { self.go(to: tree) }, expect: { tree }, arrows: [
+                (tree + "/has a folder", true), (tree + "/has nothing", false), (tree + "/has only files", false),
+                (tree + "/has only an app", false), (tree + "/has only hidden", false)]),
+            Step(name: "arrows: follow folders being added and removed", act: {
+                try? fm.createDirectory(atPath: tree + "/has nothing/new", withIntermediateDirectories: false)
+                try? fm.removeItem(atPath: tree + "/has a folder/x")
+                self.sidebar.recheckArrows()
+            }, expect: { tree }, arrows: [(tree + "/has nothing", true), (tree + "/has a folder", false)]),
+            Step(name: "list open: a folder made after the check", act: { self.go(to: box + "/a/new one") }, expect: { box + "/a/new one" }),
             Step(name: "Home page again", act: { self.go(to: Home.key) }, expect: { Home.key }),
             Step(name: "back from Home", act: { self.goBack() }, expect: { box + "/a/new one" }),
             Step(name: "Trash", act: { self.go(to: trash) }, expect: { trash }),
@@ -65,7 +81,8 @@ extension MainWindowController {
                 let bar = self.pathBar.path
                 let tree = self.sidebar.selectedPath ?? "(nothing)"
                 let shown = self.sidebar.selectionVisible
-                let ok = listAt == want && bar == want && tree == want && shown
+                let wrong = s.arrows.filter { self.sidebar.arrowForCheck($0.0) != $0.1 }
+                let ok = listAt == want && bar == want && tree == want && shown && wrong.isEmpty
                 if ok || Date().timeIntervalSince(started) > 3 {
                     let ms = Int(Date().timeIntervalSince(started) * 1000)
                     if ok {
@@ -73,6 +90,10 @@ extension MainWindowController {
                     } else {
                         failed += 1
                         print("FAIL  \(s.name): want \(want)\n      list \(listAt)\n      path bar \(bar)\n      tree \(tree)\n      tree selection drawn \(shown)")
+                        for w in wrong {
+                            let has = self.sidebar.arrowForCheck(w.0).map { $0 ? "an arrow" : "no arrow" } ?? "row not on screen, or arrow out of date"
+                            print("      \((w.0 as NSString).lastPathComponent): want \(w.1 ? "an arrow" : "no arrow"), has \(has)")
+                        }
                     }
                     fflush(stdout)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { next() }

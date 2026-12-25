@@ -15,8 +15,13 @@ final class Node {
     let path: String
     let name: String
     let isGroup: Bool
-    var children: [Node]?
+    var children: [Node]? { didSet { stamp &+= 1 } }
     var loading = false
+    /// Whether it holds a folder the tree would show, looked up before it is opened.
+    /// nil: not looked up yet, or it can't be told without opening it.
+    var hasSubfolders: Bool?
+    var looking = false
+    private(set) var stamp = 0         // changes with `children`, so a late lookup can tell it is out of date
     var waiters: [() -> Void] = []     // walks waiting for this node's subfolders
     init(path: String, name: String, isGroup: Bool = false, children: [Node]? = nil) {
         self.path = path; self.name = name; self.isGroup = isGroup; self.children = children
@@ -106,6 +111,13 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         groups.append(Node(path: "", name: "Drives", isGroup: true, children: drives))
         outline.reloadData()
         for g in groups { outline.expandItem(g) }
+        if !watchingActive {
+            watchingActive = true
+            // Folders may have been added or emptied in another app meanwhile.
+            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.recheckArrows()
+            }
+        }
         if let w = wanted { reveal(w) }     // the list may have opened somewhere before the tree was built
     }
 
@@ -135,12 +147,106 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         queue.async {
             var names = [Entry]()
             _ = try? DirReader.read(path: path, foldersOnly: true, includeHidden: false) { names.append(contentsOf: $0) }
-            // Bundles (Something.app) are files to people; keep them out of the tree.
-            names = names.filter { e in let x = e.fileExtension; return x != "app" && x != "bundle" && x != "photoslibrary" }
+            names = names.filter(Sidebar.shows)
             SortOrder().sort(&names)
             let out = names.map { $0.name }
             DispatchQueue.main.async { then(out) }
         }
+    }
+
+    /// Bundles (Something.app) are files to people; keep them out of the tree.
+    private static func shows(_ e: Entry) -> Bool {
+        let x = e.fileExtension
+        return x != "app" && x != "bundle" && x != "photoslibrary"
+    }
+
+    // MARK: which folders get an arrow
+
+    private var watchingActive = false
+    private let lookQueue = DispatchQueue(label: "filescout.tree.arrows", qos: .userInitiated)
+    /// Other drives look on their own queue: one that is asleep or unreachable
+    /// must not hold up the arrows of everything else.
+    private let driveLookQueue = DispatchQueue(label: "filescout.tree.arrows.drives", qos: .utility)
+
+    /// Finds out whether `node` holds any folder the tree would show, and gives it an
+    /// arrow only if it does. Runs for rows as they come on screen.
+    private func lookInside(_ node: Node) {
+        guard !node.isGroup, !node.looking, !node.loading,
+              node.path != Home.key, node.path != MainWindowController.trashPath else { return }
+        node.looking = true
+        let path = node.path, stamp = node.stamp
+        (path.hasPrefix("/Volumes/") ? driveLookQueue : lookQueue).async {
+            let found = Sidebar.holdsFolders(path)
+            DispatchQueue.main.async { [weak self] in
+                node.looking = false
+                guard let self = self, let found = found, !node.loading, node.stamp == stamp else { return }
+                let had = self.outlineView(self.outline, isItemExpandable: node)
+                node.hasSubfolders = found
+                // Read earlier, and since then it got its first folder or lost its last one.
+                if let kids = node.children, kids.isEmpty == found { node.children = found ? nil : [] }
+                guard found != had, self.outline.row(forItem: node) >= 0 else { return }
+                let selected = self.outline.item(atRow: self.outline.selectedRow) as? Node
+                self.revealing = true
+                self.outline.reloadItem(node, reloadChildren: true)
+                if let sel = selected {
+                    let r = self.outline.row(forItem: sel)
+                    if r >= 0 && r != self.outline.selectedRow { self.outline.selectRowIndexes([r], byExtendingSelection: false) }
+                }
+                self.revealing = false
+                self.placePlate(animated: false)
+            }
+        }
+    }
+
+    /// Stops at the first folder found. nil when looking would make macOS ask for
+    /// permission or download a cloud folder, or when the folder can't be read:
+    /// those keep their arrow until they are opened.
+    private static func holdsFolders(_ path: String) -> Bool? {
+        if asksPermission(path) && !FullDiskAccess.granted { return nil }
+        var st = Darwin.stat()
+        let notDownloaded: UInt32 = 0x4000_0000     // SF_DATALESS
+        guard lstat(path, &st) == 0, st.st_flags & notDownloaded == 0 else { return nil }
+        var found = false
+        do {
+            try DirReader.read(path: path, foldersOnly: true, includeHidden: false, isCancelled: { found }) { batch in
+                if batch.contains(where: shows) { found = true }
+            }
+        } catch { return nil }
+        return found
+    }
+
+    /// Places macOS guards with a permission prompt the first time an app reads them.
+    private static func asksPermission(_ path: String) -> Bool {
+        let home = NSHomeDirectory()
+        return [home + "/Desktop", home + "/Documents", home + "/Downloads"].contains(path)
+            || [home + "/Library/", home + "/Music/", "/Volumes/"].contains { path.hasPrefix($0) }
+    }
+
+    /// Looks again at the folders on screen, once changes have settled for a moment.
+    func recheckArrows() {
+        recheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            let rows = self.outline.rows(in: self.outline.visibleRect)
+            for r in rows.location..<(rows.location + rows.length) {
+                if let n = self.outline.item(atRow: r) as? Node { self.lookInside(n) }
+            }
+        }
+        recheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+    private var recheck: DispatchWorkItem?
+
+    /// For the self-check: whether `path` shows an arrow. nil when its row isn't on
+    /// screen, or when the drawn arrow and the tree's own answer differ.
+    func arrowForCheck(_ path: String) -> Bool? {
+        for r in 0..<outline.numberOfRows {
+            guard let n = outline.item(atRow: r) as? Node, n.path == path,
+                  let rv = outline.rowView(atRow: r, makeIfNecessary: false) else { continue }
+            let drawn = rv.subviews.contains { $0.identifier == NSOutlineView.disclosureButtonIdentifier && !$0.isHidden }
+            return drawn == outline.isExpandable(n) ? drawn : nil
+        }
+        return nil
     }
 
     /// New child nodes for `names`, keeping the nodes (and so the expansion) of
@@ -167,6 +273,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// The list saw files change in `path`: re-read its subfolders wherever the tree
     /// shows it, so new, renamed and removed folders appear there too.
     func refresh(_ path: String) {
+        recheckArrows()     // a folder moved into or out of another one changes that one's arrow
         for node in loadedNodes(for: path) where node.children != nil && !node.loading {
             read(path) { [weak self] names in
                 guard let self = self else { return }
@@ -420,6 +527,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         let urls = MainWindowController.draggedURLs(info)
         let ok = onDrop?(urls, n.path, op) { [weak self] in
             self?.spring.land()
+            self?.recheckArrows()
             self?.hoverRow = -1
             self?.liftLids()
         } ?? false
@@ -489,7 +597,8 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ ov: NSOutlineView, isItemExpandable item: Any) -> Bool {
         guard let n = item as? Node else { return false }
         if n.isGroup { return true }
-        return n.children == nil || !(n.children!.isEmpty)
+        if let kids = n.children { return !kids.isEmpty }
+        return n.hasSubfolders ?? true
     }
     func outlineView(_ ov: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? Node)?.isGroup ?? false }
     func outlineView(_ ov: NSOutlineView, shouldSelectItem item: Any) -> Bool { !((item as? Node)?.isGroup ?? true) }
@@ -509,6 +618,7 @@ final class Sidebar: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
             icon.lid = lids[row] ?? 0
             icon.glyph = Sidebar.glyph(for: n.path)
         }
+        if n.children == nil && n.hasSubfolders == nil { lookInside(n) }
         return cell
     }
 
