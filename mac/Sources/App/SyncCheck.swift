@@ -9,6 +9,7 @@ extension MainWindowController {
 
     private struct Step { let name: String; let act: () -> Void; let expect: () -> String
         var arrows: [(String, Bool)] = []     // folders in the tree, and whether each should have an arrow
+        var problem: () -> String? = { nil }  // anything else to check once the place is right
     }
 
     func runSyncCheck() {
@@ -55,6 +56,8 @@ extension MainWindowController {
             }, expect: { tree }, arrows: [(tree + "/has nothing", true), (tree + "/has a folder", false)]),
             Step(name: "list open: a folder made after the check", act: { self.go(to: box + "/a/new one") }, expect: { box + "/a/new one" }),
             Step(name: "Home page again", act: { self.go(to: Home.key) }, expect: { Home.key }),
+            Step(name: "Home: only the part under the pointer lights up while scrolling", act: {}, expect: { Home.key },
+                 problem: { self.homeView.hoverProblemForCheck() }),
             Step(name: "back from Home", act: { self.goBack() }, expect: { box + "/a/new one" }),
             Step(name: "Trash", act: { self.go(to: trash) }, expect: { trash }),
             Step(name: "path bar step: scratch folder", act: { self.pathBar.onGo?(box) }, expect: { box }),
@@ -82,7 +85,9 @@ extension MainWindowController {
                 let tree = self.sidebar.selectedPath ?? "(nothing)"
                 let shown = self.sidebar.selectionVisible
                 let wrong = s.arrows.filter { self.sidebar.arrowForCheck($0.0) != $0.1 }
-                let ok = listAt == want && bar == want && tree == want && shown && wrong.isEmpty
+                let placed = listAt == want && bar == want && tree == want && shown && wrong.isEmpty
+                let problem = placed ? s.problem() : nil
+                let ok = placed && problem == nil
                 if ok || Date().timeIntervalSince(started) > 3 {
                     let ms = Int(Date().timeIntervalSince(started) * 1000)
                     if ok {
@@ -90,6 +95,7 @@ extension MainWindowController {
                     } else {
                         failed += 1
                         print("FAIL  \(s.name): want \(want)\n      list \(listAt)\n      path bar \(bar)\n      tree \(tree)\n      tree selection drawn \(shown)")
+                        if let problem = problem { print("      \(problem)") }
                         for w in wrong {
                             let has = self.sidebar.arrowForCheck(w.0).map { $0 ? "an arrow" : "no arrow" } ?? "row not on screen, or arrow out of date"
                             print("      \((w.0 as NSString).lastPathComponent): want \(w.1 ? "an arrow" : "no arrow"), has \(has)")

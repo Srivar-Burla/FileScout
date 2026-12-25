@@ -23,6 +23,13 @@ final class HomeView: NSScrollView {
         autohidesScrollers = true
         drawsBackground = true
         backgroundColor = Theme.bg
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: canvas, userInfo: nil))
+        // Scrolling moves the page under a still pointer, and no mouse event says so.
+        contentView.postsBoundsChangedNotifications = true
+        let nc = NotificationCenter.default
+        nc.addObserver(canvas, selector: #selector(HomeCanvas.pageScrolled), name: NSView.boundsDidChangeNotification, object: contentView)
+        nc.addObserver(canvas, selector: #selector(HomeCanvas.keyWindowChanged), name: NSWindow.didBecomeKeyNotification, object: nil)
+        nc.addObserver(canvas, selector: #selector(HomeCanvas.keyWindowChanged), name: NSWindow.didResignKeyNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -40,11 +47,24 @@ final class HomeView: NSScrollView {
     }
 
     var summary: String { canvas.summary }
+
+    /// For the self-check: what is wrong with the highlight as the page scrolls
+    /// under a still pointer, or nil when only the part under it is ever lit.
+    func hoverProblemForCheck() -> String? { canvas.hoverProblemForCheck() }
 }
 
 // MARK: canvas
 
 fileprivate enum Shelf { case recent, favorites }
+
+/// A part of Home that lights up under the pointer. The canvas decides which one
+/// does; the parts never track the pointer themselves.
+fileprivate protocol HoverSpot: NSView {
+    var hovering: Bool { get set }
+    var ticks: Bool { get }          // plays the hover tick
+}
+extension HoverSpot { var ticks: Bool { false } }
+
 
 fileprivate final class HomeCanvas: NSView {
     weak var home: HomeView?
@@ -129,6 +149,70 @@ fileprivate final class HomeCanvas: NSView {
         let t = NSTextField(labelWithString: s)
         t.font = Theme.sans(13, medium: true); t.textColor = Theme.ink
         return t
+    }
+
+    // MARK: pointer
+
+    // One highlight for the whole page, worked out from where the pointer is. Each
+    // part used to track the pointer itself, and scrolling, which replaces tracking
+    // areas, could lose the "pointer left" call and leave a trail of lit rows.
+    private weak var hovered: HoverSpot?
+    private var checkPointer: NSPoint?         // self-check: a pretend pointer, in the visible area's coordinates from its top left
+
+    override func mouseMoved(with e: NSEvent) { updateHover(at: e.locationInWindow, tick: true) }
+    override func mouseEntered(with e: NSEvent) { mouseMoved(with: e) }
+    override func mouseExited(with e: NSEvent) { light(nil, tick: false) }
+    override func viewDidHide() { super.viewDidHide(); light(nil, tick: false) }
+    @objc func pageScrolled() { updateHover(tick: true) }
+    @objc func keyWindowChanged() { updateHover(tick: false) }
+
+    /// `at` is in window coordinates; without it, wherever the pointer is now.
+    private func updateHover(at point: NSPoint? = nil, tick: Bool) {
+        guard let clip = home?.contentView, let window = window, !isHiddenOrHasHiddenAncestor else { light(nil, tick: false); return }
+        let p: NSPoint
+        if let c = checkPointer {
+            p = NSPoint(x: clip.bounds.minX + c.x, y: clip.bounds.minY + c.y)
+        } else {
+            let inClip = clip.convert(point ?? window.mouseLocationOutsideOfEventStream, from: nil)
+            guard window.isKeyWindow, clip.bounds.contains(inClip) else { light(nil, tick: false); return }
+            p = convert(inClip, from: clip)
+        }
+        light(spot(at: p), tick: tick)
+    }
+
+    private var spots: [HoverSpot] { subviews.compactMap { $0 as? HoverSpot } }
+    private func spot(at p: NSPoint) -> HoverSpot? { spots.first { !$0.isHidden && $0.frame.contains(p) } }
+
+    private func light(_ spot: HoverSpot?, tick: Bool) {
+        guard spot !== hovered else { return }
+        hovered?.hovering = false
+        hovered = spot
+        spot?.hovering = true
+        if tick && spot?.ticks == true { Feedback.shared.play(.hover) }
+    }
+
+    func hoverProblemForCheck() -> String? {
+        guard let clip = home?.contentView else { return "Home has no page" }
+        let start = clip.bounds.origin
+        defer { checkPointer = nil; clip.scroll(to: start); updateHover(tick: false) }
+        checkPointer = NSPoint(x: HomeCanvas.pad + 20, y: 10)
+        var seen = Set<ObjectIdentifier>()
+        func problem(_ when: String) -> String? {
+            let lit = spots.filter { $0.hovering }
+            let want = spot(at: NSPoint(x: clip.bounds.minX + HomeCanvas.pad + 20, y: clip.bounds.minY + 10))
+            lit.forEach { seen.insert(ObjectIdentifier($0)) }
+            if lit.count > 1 { return "\(lit.count) parts lit at once \(when)" }
+            return lit.first === want ? nil : "the lit part is not the one under the pointer \(when)"
+        }
+        for y in stride(from: CGFloat(0), through: bounds.height, by: 7) {
+            clip.scroll(to: NSPoint(x: start.x, y: y))
+            if let p = problem("after scrolling to \(Int(y))") { return p }
+        }
+        if seen.count < 3 { return "only \(seen.count) parts lit up while scrolling the whole page" }
+        // The page is rebuilt under the pointer when recent files arrive.
+        if let t = tiles.first { clip.scroll(to: NSPoint(x: start.x, y: t.frame.midY - 10)) }
+        rebuild()
+        return problem("after the page was rebuilt")
     }
 
     // MARK: building
@@ -221,6 +305,7 @@ fileprivate final class HomeCanvas: NSView {
         y += 24
         let h = max(y, home?.contentView.bounds.height ?? 0)
         if frame.size != NSSize(width: w, height: h) { setFrameSize(NSSize(width: w, height: h)) }
+        updateHover(tick: false)       // parts moved or were replaced under the pointer
     }
 
     /// While System Settings is open, look every 2 s; macOS applies the switch
@@ -332,11 +417,12 @@ fileprivate final class HomeCanvas: NSView {
 
 // MARK: a Quick access tile
 
-fileprivate final class HomeTile: NSView {
+fileprivate final class HomeTile: NSView, HoverSpot {
+    var ticks: Bool { true }
     let path: String
     weak var canvas: HomeCanvas?
     let icon = TileFolder()
-    private var hovering = false { didSet { needsDisplay = true; updateIcon() } }
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true; updateIcon() } } }
     private var dropHover = false { didSet { needsDisplay = true; updateIcon() } }
     private var springTimer: Timer?
     override var isFlipped: Bool { true }
@@ -354,13 +440,6 @@ fileprivate final class HomeTile: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["lw": true]))
-    }
-    override func mouseEntered(with e: NSEvent) { hovering = true; Feedback.shared.play(.hover) }
-    override func mouseExited(with e: NSEvent) { hovering = false }
 
     /// Hover: a sheet rises out of the folder (what's inside, one click away).
     /// While a file is held over it, the folder opens wider to take it.
@@ -450,12 +529,13 @@ fileprivate final class HomeTile: NSView {
 
 // MARK: a recent or favorite file
 
-fileprivate final class HomeRow: NSView {
+fileprivate final class HomeRow: NSView, HoverSpot {
+    var ticks: Bool { true }
     let path: String
     let date: Date?
     let favorite: Bool
     weak var canvas: HomeCanvas?
-    private var hovering = false { didSet { needsDisplay = true } }
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     private let isFolder: Bool
     override var isFlipped: Bool { true }
     private static let rel: RelativeDateTimeFormatter = { let f = RelativeDateTimeFormatter(); f.unitsStyle = .abbreviated; return f }()
@@ -473,13 +553,6 @@ fileprivate final class HomeRow: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["lw": true]))
-    }
-    override func mouseEntered(with e: NSEvent) { hovering = true; Feedback.shared.play(.hover) }   // no paths on hover (Srivar)
-    override func mouseExited(with e: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
         if hovering {
@@ -538,11 +611,11 @@ fileprivate final class HomeRow: NSView {
 
 // MARK: a drive: name, a hairline capacity bar, free space; cloud drives say whose
 
-fileprivate final class DriveRow: NSView {
+fileprivate final class DriveRow: NSView, HoverSpot {
     struct Info { let path: String; let name: String; let detail: String; let total: Int64; let free: Int64; let cloud: Bool }
     let info: Info
     weak var canvas: HomeCanvas?
-    private var hovering = false { didSet { needsDisplay = true } }
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     private static let bytes: ByteCountFormatter = { let f = ByteCountFormatter(); f.countStyle = .file; return f }()
 
@@ -556,13 +629,6 @@ fileprivate final class DriveRow: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["lw": true]))
-    }
-    override func mouseEntered(with e: NSEvent) { hovering = true }
-    override func mouseExited(with e: NSEvent) { hovering = false }
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
@@ -631,11 +697,11 @@ fileprivate final class DriveRow: NSView {
 
 // MARK: a Linework chip
 
-fileprivate final class Chip: NSView {
+fileprivate final class Chip: NSView, HoverSpot {
     let title: String
     var selected = false { didSet { needsDisplay = true } }
     var onClick: (() -> Void)?
-    private var hovering = false { didSet { needsDisplay = true } }
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
 
     init(_ title: String) {
@@ -648,13 +714,6 @@ fileprivate final class Chip: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["lw": true]))
-    }
-    override func mouseEntered(with e: NSEvent) { hovering = true }
-    override func mouseExited(with e: NSEvent) { hovering = false }
     override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { onClick?() } }
 
     override func draw(_ dirtyRect: NSRect) {

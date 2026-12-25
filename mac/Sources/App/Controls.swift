@@ -153,7 +153,9 @@ class GhostButton: NSButton {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["lw"] != nil }.forEach(removeTrackingArea)   // keep AppKit's own (tooltips)
+        // Added once: .inVisibleRect keeps it in place. Replacing it while the pointer is
+        // inside (as scrolling Home did) can lose mouseExited and leave the button lit.
+        guard !trackingAreas.contains(where: { $0.userInfo?["lw"] != nil }) else { return }
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: ["lw": true]))
     }
     override func mouseEntered(with e: NSEvent) { hovering = true; if let t = tip { HoverTip.shared.schedule(t, under: self) } }
