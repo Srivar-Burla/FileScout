@@ -29,6 +29,10 @@ extension MainWindowController {
             Step(name: "back", act: { self.goBack() }, expect: { box + "/a/b/c" }),
             Step(name: "forward", act: { self.goForward() }, expect: { box + "/a/b" }),
             Step(name: "pasted path with ~", act: { self.goToPath("~/File Scout sync check/a/d") }, expect: { box + "/a/d" }),
+            Step(name: "path box: ~ path", act: { self.pathBar.enterForCheck { _ in "~/File Scout sync check/a/b" } }, expect: { box + "/a/b" }),
+            Step(name: "path box: ~ path from Terminal", act: { self.pathBar.enterForCheck { _ in "~/File\\ Scout\\ sync\\ check/a/d\n" } }, expect: { box + "/a/d" }),
+            Step(name: "path box: ~ path in backticks", act: { self.pathBar.enterForCheck { _ in "`~/File Scout sync check/a/b`" } }, expect: { box + "/a/b" }),
+            Step(name: "path box: ~ path pasted after the open path", act: { self.pathBar.enterForCheck { $0 + "~/File Scout sync check/a/d" } }, expect: { box + "/a/d" }),
             Step(name: "link opens its folder", act: { self.goToPath(box + "/link to b") }, expect: { box + "/a/b" }),
             Step(name: "folder made after the tree read its parent", act: {
                 try? fm.createDirectory(atPath: box + "/a/new one", withIntermediateDirectories: false)

@@ -61,6 +61,7 @@ Add `--files 250000` to try a bigger folder.
 | `Sources/Core/FolderModel.swift` | Streams a folder in, sorts off the main thread, applies FSEvents changes |
 | `Sources/Core/FolderWatcher.swift` | FSEvents wrapper reporting changed paths |
 | `Sources/Core/NameIndex.swift` | SQLite FTS5 trigram filename index |
+| `Sources/Core/PathText.swift` | Reads pasted or typed text as a path: `~`, quotes, Terminal escapes, `file://` |
 | `Sources/Core/Search.swift` | Spotlight + index search, streamed and cancellable |
 | `Sources/App/*.swift` | AppKit window: tree, list, top bar, status bar (Linework look) |
 | `Sources/Bench/main.swift` | `filescout-bench` |
